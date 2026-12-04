@@ -1,0 +1,524 @@
+import type { DB } from "./db.ts";
+import { tx } from "./db.ts";
+import { ESCROW, MINT, transfer } from "./ledger.ts";
+import { evaluatePolicy, type PolicyConfig } from "./policy.ts";
+import {
+  approvalMessage, decodeAuthorization, newId, newToken, paymentMessage, sha256, verifyMessage,
+} from "./crypto.ts";
+
+export class BazaarError extends Error {
+  status: number;
+  code: string;
+  details?: unknown;
+  constructor(status: number, code: string, message: string, details?: unknown) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+}
+
+export type JobState =
+  | "PENDING_APPROVAL" | "LOCKED" | "RUNNING" | "VERIFYING" | "RELEASED" | "REFUNDED" | "CANCELLED";
+
+/** Allowed state changes. Anything else is a bug and is rejected. */
+const TRANSITIONS: Record<JobState, JobState[]> = {
+  PENDING_APPROVAL: ["LOCKED", "CANCELLED"],
+  LOCKED: ["RUNNING", "REFUNDED"],
+  RUNNING: ["VERIFYING", "RELEASED", "REFUNDED"],
+  VERIFYING: ["RELEASED", "REFUNDED"],
+  RELEASED: [],
+  REFUNDED: [],
+  CANCELLED: [],
+};
+
+export interface BazaarConfig {
+  policy: PolicyConfig;
+  quoteTtlSeconds: number;
+  jobTimeoutSeconds: number;
+  approvalTimeoutSeconds: number;
+  /** Verifier confidence needed to release or refund without a human looking. */
+  evidenceConfidence: number;
+  /** Two failures by robots on the same task: go straight to a human. */
+  maxRobotFailuresPerTask: number;
+}
+
+export const DEFAULT_CONFIG: BazaarConfig = {
+  policy: { autoApproveLimit: 2, dailyCap: 50 },
+  quoteTtlSeconds: 120,
+  jobTimeoutSeconds: 180,
+  approvalTimeoutSeconds: 300,
+  evidenceConfidence: 0.7,
+  maxRobotFailuresPerTask: 2,
+};
+
+export interface Job {
+  id: string; task_id: string; provider_id: string; quote_id: string; price: number; state: JobState;
+  approved_by: string | null; needs_check: number; report: string | null; evidence: string | null;
+  created_at: string; updated_at: string; deadline_at: string;
+}
+export interface Task {
+  id: string; payer: string; description: string; object_type: string; budget: number; committed: number;
+  status: string; created_at: string;
+}
+export interface Provider {
+  id: string; name: string; kind: string; tier: number; price: number; prior_success: number;
+  description: string; active: number; reputation: number;
+}
+
+export class Bazaar {
+  db: DB;
+  cfg: BazaarConfig;
+  now: () => Date;
+  private listeners = new Set<(e: { seq: number; type: string; data: unknown }) => void>();
+
+  constructor(db: DB, cfg: BazaarConfig = DEFAULT_CONFIG, now: () => Date = () => new Date()) {
+    this.db = db;
+    this.cfg = cfg;
+    this.now = now;
+    tx(db, () => {
+      this.ensureAccount(MINT, "mint", "Credit mint (demo credits only)");
+      this.ensureAccount(ESCROW, "escrow", "Escrow");
+    });
+  }
+
+  // ---------- events (dashboard timeline) ----------
+
+  onEvent(fn: (e: { seq: number; type: string; data: unknown }) => void): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  private emit(type: string, data: Record<string, unknown>): void {
+    const r = this.db.prepare("INSERT INTO events (ts, type, task_id, job_id, data) VALUES (?, ?, ?, ?, ?)").run(
+      this.now().toISOString(), type, (data.task_id as string) ?? null, (data.job_id as string) ?? null, JSON.stringify(data),
+    );
+    const e = { seq: Number(r.lastInsertRowid), type, data };
+    for (const fn of this.listeners) fn(e);
+  }
+
+  events(afterSeq = 0, limit = 500): unknown[] {
+    return (this.db.prepare("SELECT * FROM events WHERE seq > ? ORDER BY seq LIMIT ?").all(afterSeq, limit) as any[])
+      .map((r) => ({ ...r, data: JSON.parse(r.data) }));
+  }
+
+  // ---------- registration ----------
+
+  private ensureAccount(id: string, kind: string, display: string): void {
+    this.db.prepare("INSERT OR IGNORE INTO accounts (id, kind, display) VALUES (?, ?, ?)").run(id, kind, display);
+  }
+
+  registerPayer(id: string, publicKeyPem: string, initialCredits: number, display = id): void {
+    tx(this.db, () => {
+      this.ensureAccount(id, "payer", display);
+      this.db.prepare("INSERT OR REPLACE INTO payers (id, public_key_pem) VALUES (?, ?)").run(id, publicKeyPem);
+      if (initialCredits > 0) transfer(this.db, { from: MINT, to: id, amount: initialCredits, reason: "demo credits issued", now: this.now() });
+    });
+  }
+
+  /** Returns the provider's bearer token (only shown once). */
+  registerProvider(p: { id: string; name: string; kind: "robot" | "human" | "info"; tier: number; price: number; priorSuccess: number; description: string }): string {
+    const token = newToken();
+    tx(this.db, () => {
+      this.ensureAccount(p.id, "provider", p.name);
+      this.db.prepare(
+        `INSERT OR REPLACE INTO providers (id, name, kind, tier, price, prior_success, description, token_hash)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(p.id, p.name, p.kind, p.tier, p.price, p.priorSuccess, p.description, sha256(token));
+    });
+    return token;
+  }
+
+  /** Returns the verifier's bearer token (only shown once). */
+  registerVerifier(id: string, name: string): string {
+    const token = newToken();
+    this.db.prepare("INSERT OR REPLACE INTO verifiers (id, name, token_hash) VALUES (?, ?, ?)").run(id, name, sha256(token));
+    return token;
+  }
+
+  authProvider(token: string | undefined): Provider {
+    const p = token ? this.db.prepare("SELECT * FROM providers WHERE token_hash = ? AND active = 1").get(sha256(token)) : undefined;
+    if (!p) throw new BazaarError(401, "bad_provider_token", "provider token missing or invalid");
+    return p as unknown as Provider;
+  }
+
+  authVerifier(token: string | undefined): { id: string; name: string } {
+    const v = token ? this.db.prepare("SELECT id, name FROM verifiers WHERE token_hash = ?").get(sha256(token)) : undefined;
+    if (!v) throw new BazaarError(401, "bad_verifier_token", "verifier token missing or invalid");
+    return v as { id: string; name: string };
+  }
+
+  // ---------- reads ----------
+
+  provider(id: string): Provider {
+    const p = this.db.prepare("SELECT * FROM providers WHERE id = ?").get(id);
+    if (!p) throw new BazaarError(404, "no_provider", `unknown provider ${id}`);
+    return p as unknown as Provider;
+  }
+
+  providers(): Provider[] {
+    return this.db.prepare(
+      "SELECT id, name, kind, tier, price, prior_success, description, active, reputation FROM providers ORDER BY tier, price",
+    ).all() as unknown as Provider[];
+  }
+
+  task(id: string): Task {
+    const t = this.db.prepare("SELECT * FROM tasks WHERE id = ?").get(id);
+    if (!t) throw new BazaarError(404, "no_task", `unknown task ${id}`);
+    return t as unknown as Task;
+  }
+
+  job(id: string): Job {
+    const j = this.db.prepare("SELECT * FROM jobs WHERE id = ?").get(id);
+    if (!j) throw new BazaarError(404, "no_job", `unknown job ${id}`);
+    return j as unknown as Job;
+  }
+
+  jobsForTask(taskId: string): Job[] {
+    return this.db.prepare("SELECT * FROM jobs WHERE task_id = ? ORDER BY created_at").all(taskId) as unknown as Job[];
+  }
+
+  /** Everything a provider (especially a human) needs to pick up where the last attempt failed. */
+  taskContext(taskId: string) {
+    const task = this.task(taskId);
+    const attempts = this.jobsForTask(taskId).map((j) => ({
+      job_id: j.id,
+      provider_id: j.provider_id,
+      state: j.state,
+      report: j.report ? JSON.parse(j.report) : null,
+      evidence: j.evidence ? JSON.parse(j.evidence) : null,
+    }));
+    return { task, attempts };
+  }
+
+  // ---------- tasks and recommendations ----------
+
+  createTask(p: { payer: string; description: string; objectType: string; budget: number }): Task {
+    if (!this.db.prepare("SELECT 1 FROM payers WHERE id = ?").get(p.payer)) throw new BazaarError(404, "no_payer", `unknown payer ${p.payer}`);
+    if (!Number.isInteger(p.budget) || p.budget <= 0) throw new BazaarError(400, "bad_budget", "budget must be a positive integer");
+    const id = newId("task");
+    this.db.prepare(
+      "INSERT INTO tasks (id, payer, description, object_type, budget, status, created_at) VALUES (?, ?, ?, ?, ?, 'open', ?)",
+    ).run(id, p.payer, p.description, p.objectType.trim().toLowerCase(), p.budget, this.now().toISOString());
+    this.emit("task.created", { task_id: id, description: p.description, object_type: p.objectType, budget: p.budget });
+    return this.task(id);
+  }
+
+  /** Success rate for this provider on this kind of object: prior + history (Laplace-style smoothing). */
+  successRate(providerId: string, objectType: string): { rate: number; attempts: number; successes: number; lastReason: string | null } {
+    const prov = this.provider(providerId);
+    const m = this.db.prepare("SELECT attempts, successes, last_reason FROM memory WHERE object_type = ? AND provider_id = ?")
+      .get(objectType, providerId) as { attempts: number; successes: number; last_reason: string | null } | undefined;
+    const attempts = m?.attempts ?? 0;
+    const successes = m?.successes ?? 0;
+    // The prior counts as one observation, so real history quickly outweighs it.
+    const priorWeight = 1;
+    const rate = (successes + prov.prior_success * priorWeight) / (attempts + priorWeight);
+    return { rate, attempts, successes, lastReason: m?.last_reason ?? null };
+  }
+
+  /**
+   * Rank providers for a task by expected total cost:
+   *   price + (1 - success rate) * cost of the most reliable fallback.
+   * Providers that already failed this task too often, or that do not fit the remaining budget, are listed as skipped with a reason.
+   */
+  recommend(taskId: string) {
+    const task = this.task(taskId);
+    const remaining = task.budget - task.committed;
+    const provs = this.providers().filter((p) => p.active);
+    const jobs = this.jobsForTask(taskId);
+    const robotFailures = jobs.filter((j) => j.state === "REFUNDED" && this.provider(j.provider_id).kind === "robot").length;
+    const rates = new Map(provs.map((p) => [p.id, this.successRate(p.id, task.object_type)]));
+    const fallback = provs.reduce((best, p) => (rates.get(p.id)!.rate > rates.get(best.id)!.rate ? p : best), provs[0]);
+
+    const ranked = provs.map((p) => {
+      const r = rates.get(p.id)!;
+      const expected = p.price + (1 - r.rate) * (p.id === fallback.id ? 0 : fallback.price);
+      const failedHere = jobs.filter((j) => j.provider_id === p.id && j.state === "REFUNDED").length;
+      let skip: string | null = null;
+      if (this.cfg.policy.blocklist?.includes(p.id)) skip = "blocked by policy";
+      else if (p.price > remaining) skip = `price ${p.price} exceeds remaining budget ${remaining}`;
+      else if (failedHere >= 2) skip = "already failed this task twice";
+      else if (p.kind === "robot" && robotFailures >= this.cfg.maxRobotFailuresPerTask) skip = "robots failed this task too often; escalate to a human";
+      else if (r.attempts >= 3 && r.rate < 0.3) skip = `history: ${r.successes}/${r.attempts} successes on "${task.object_type}"`;
+      return {
+        provider_id: p.id, name: p.name, kind: p.kind, tier: p.tier, price: p.price,
+        success_rate: Number(r.rate.toFixed(2)), history: { attempts: r.attempts, successes: r.successes, last_reason: r.lastReason },
+        expected_cost: Number(expected.toFixed(2)), skip,
+      };
+    }).sort((a, b) => (a.skip ? 1 : 0) - (b.skip ? 1 : 0) || a.expected_cost - b.expected_cost || a.price - b.price);
+
+    return { task_id: taskId, object_type: task.object_type, remaining_budget: remaining, ranked };
+  }
+
+  // ---------- quote -> pay (HTTP 402 two-step) ----------
+
+  quote(taskId: string, providerId: string) {
+    const task = this.task(taskId);
+    const prov = this.provider(providerId);
+    if (!prov.active) throw new BazaarError(409, "provider_inactive", `provider ${providerId} is not active`);
+    if (task.status !== "open") throw new BazaarError(409, "task_closed", `task ${taskId} is ${task.status}`);
+    const id = newId("quote");
+    const nonce = newToken();
+    const expires = new Date(this.now().getTime() + this.cfg.quoteTtlSeconds * 1000).toISOString();
+    this.db.prepare("INSERT INTO quotes (id, task_id, provider_id, price, nonce, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .run(id, taskId, providerId, prov.price, nonce, expires, this.now().toISOString());
+    const preview = evaluatePolicy(this.cfg.policy, {
+      providerId, price: prov.price, taskBudget: task.budget, taskCommitted: task.committed,
+      todayCommitted: this.todayCommitted(task.payer), approvedByHuman: false,
+    });
+    this.emit("quote.issued", { task_id: taskId, quote_id: id, provider_id: providerId, price: prov.price, policy: preview.decision });
+    return {
+      quote_id: id, task_id: taskId, provider_id: providerId, provider_name: prov.name, price: prov.price,
+      unit: "CLAW_CREDIT", payee: providerId, nonce, expires_at: expires,
+      escrow: { release_on: "verifier evidence", timeout_s: this.cfg.jobTimeoutSeconds },
+      policy_preview: preview,
+    };
+  }
+
+  private todayCommitted(payer: string): number {
+    const day = this.now().toISOString().slice(0, 10);
+    const r = this.db.prepare(
+      `SELECT COALESCE(SUM(CASE WHEN from_acct = ? AND to_acct = ? THEN amount
+                                 WHEN from_acct = ? AND to_acct = ? THEN -amount ELSE 0 END), 0) AS n
+       FROM ledger WHERE substr(ts, 1, 10) = ?`,
+    ).get(payer, ESCROW, ESCROW, payer, day) as { n: number };
+    return r.n;
+  }
+
+  /** Pay for a quote with a signed authorization (the X-PAYMENT header). */
+  pay(providerId: string, authorizationHeader: string) {
+    let auth;
+    try { auth = decodeAuthorization(authorizationHeader); }
+    catch (e) { throw new BazaarError(400, "bad_authorization", (e as Error).message); }
+
+    return tx(this.db, () => {
+      const q = this.db.prepare("SELECT * FROM quotes WHERE id = ?").get(auth.quote_id) as any;
+      if (!q) throw new BazaarError(404, "no_quote", "unknown quote");
+      if (q.provider_id !== providerId) throw new BazaarError(400, "quote_provider_mismatch", "quote was issued for a different provider");
+      if (q.used) throw new BazaarError(409, "quote_used", "quote already used (replay rejected)");
+      if (q.nonce !== auth.nonce) throw new BazaarError(400, "bad_nonce", "nonce does not match quote");
+      if (new Date(q.expires_at) < this.now()) throw new BazaarError(410, "quote_expired", "quote expired, ask for a new one");
+      if (auth.amount !== q.price) throw new BazaarError(400, "bad_amount", `authorized ${auth.amount}, quote is ${q.price}`);
+      const task = this.task(q.task_id);
+      if (task.payer !== auth.payer) throw new BazaarError(403, "not_task_owner", "payer does not own this task");
+      const payer = this.db.prepare("SELECT public_key_pem FROM payers WHERE id = ?").get(auth.payer) as { public_key_pem: string } | undefined;
+      if (!payer) throw new BazaarError(404, "no_payer", "unknown payer");
+      const msg = paymentMessage({ quoteId: auth.quote_id, nonce: auth.nonce, amount: auth.amount, payer: auth.payer, approvedBy: auth.approved_by });
+      if (!verifyMessage(payer.public_key_pem, msg, auth.sig)) throw new BazaarError(401, "bad_signature", "signature does not verify");
+
+      const approvedByHuman = auth.approved_by === "human";
+      const decision = evaluatePolicy(this.cfg.policy, {
+        providerId, price: q.price, taskBudget: task.budget, taskCommitted: task.committed,
+        todayCommitted: this.todayCommitted(task.payer), approvedByHuman,
+      });
+      if (decision.decision === "deny") {
+        this.emit("hire.denied", { task_id: task.id, provider_id: providerId, price: q.price, reasons: decision.reasons });
+        throw new BazaarError(403, "policy_denied", decision.reasons.join("; "), decision);
+      }
+
+      this.db.prepare("UPDATE quotes SET used = 1 WHERE id = ?").run(q.id);
+      const id = newId("job");
+      const nowIso = this.now().toISOString();
+      const pending = decision.decision === "needs_approval";
+      const deadlineSeconds = pending ? this.cfg.approvalTimeoutSeconds : this.cfg.jobTimeoutSeconds;
+      this.db.prepare(
+        `INSERT INTO jobs (id, task_id, provider_id, quote_id, price, state, approved_by, created_at, updated_at, deadline_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      // Every job starts as PENDING_APPROVAL; allowed hires are locked immediately below.
+      ).run(id, task.id, providerId, q.id, q.price, "PENDING_APPROVAL",
+        approvedByHuman ? "human" : null, nowIso, nowIso, new Date(this.now().getTime() + deadlineSeconds * 1000).toISOString());
+
+      if (pending) {
+        this.emit("hire.needs_approval", { task_id: task.id, job_id: id, provider_id: providerId, price: q.price, reasons: decision.reasons });
+      } else {
+        this.lock(id);
+      }
+      return { job: this.job(id), policy: decision };
+    });
+  }
+
+  /** Human approval, either from the dashboard (operator token) or a payer-signed approval from the plugin. */
+  approve(jobId: string, by: { operator: true } | { payerSig: string }) {
+    return tx(this.db, () => {
+      const job = this.job(jobId);
+      const task = this.task(job.task_id);
+      if ("payerSig" in by) {
+        const payer = this.db.prepare("SELECT public_key_pem FROM payers WHERE id = ?").get(task.payer) as { public_key_pem: string };
+        if (!verifyMessage(payer.public_key_pem, approvalMessage(jobId, task.payer), by.payerSig)) {
+          throw new BazaarError(401, "bad_signature", "approval signature does not verify");
+        }
+      }
+      if (job.state !== "PENDING_APPROVAL") throw new BazaarError(409, "not_pending", `job is ${job.state}`);
+      const decision = evaluatePolicy(this.cfg.policy, {
+        providerId: job.provider_id, price: job.price, taskBudget: task.budget, taskCommitted: task.committed,
+        todayCommitted: this.todayCommitted(task.payer), approvedByHuman: true,
+      });
+      if (decision.decision === "deny") throw new BazaarError(403, "policy_denied", decision.reasons.join("; "), decision);
+      this.db.prepare("UPDATE jobs SET approved_by = 'human' WHERE id = ?").run(jobId);
+      this.lock(jobId);
+      return this.job(jobId);
+    });
+  }
+
+  reject(jobId: string) {
+    return tx(this.db, () => {
+      const job = this.job(jobId);
+      this.setState(job, "CANCELLED");
+      this.emit("hire.rejected", { task_id: job.task_id, job_id: jobId });
+      return this.job(jobId);
+    });
+  }
+
+  private lock(jobId: string): void {
+    const job = this.job(jobId);
+    const task = this.task(job.task_id);
+    transfer(this.db, { from: task.payer, to: ESCROW, amount: job.price, jobId, reason: "escrow locked", now: this.now() });
+    this.db.prepare("UPDATE tasks SET committed = committed + ? WHERE id = ?").run(job.price, task.id);
+    this.db.prepare("UPDATE jobs SET deadline_at = ? WHERE id = ?")
+      .run(new Date(this.now().getTime() + this.cfg.jobTimeoutSeconds * 1000).toISOString(), jobId);
+    this.setState(job, "LOCKED");
+    this.emit("escrow.locked", { task_id: task.id, job_id: jobId, provider_id: job.provider_id, amount: job.price, approved_by: job.approved_by });
+  }
+
+  private setState(job: Job, next: JobState): void {
+    if (!TRANSITIONS[job.state].includes(next)) {
+      throw new BazaarError(409, "bad_transition", `job ${job.id} cannot go from ${job.state} to ${next}`);
+    }
+    this.db.prepare("UPDATE jobs SET state = ?, updated_at = ? WHERE id = ?").run(next, this.now().toISOString(), job.id);
+    job.state = next;
+  }
+
+  // ---------- provider side ----------
+
+  /** A provider asks for its next job. Returns the job plus full context of earlier attempts on the same task. */
+  claimNext(providerToken: string | undefined) {
+    const prov = this.authProvider(providerToken);
+    return tx(this.db, () => {
+      const job = this.db.prepare("SELECT * FROM jobs WHERE provider_id = ? AND state = 'LOCKED' ORDER BY created_at LIMIT 1")
+        .get(prov.id) as unknown as Job | undefined;
+      if (!job) return null;
+      this.setState(job, "RUNNING");
+      this.emit("job.started", { task_id: job.task_id, job_id: job.id, provider_id: prov.id });
+      return { job: this.job(job.id), context: this.taskContext(job.task_id) };
+    });
+  }
+
+  /** Provider self-report. "failed" refunds at once; "done" only moves the job to verification. */
+  report(providerToken: string | undefined, jobId: string, r: { status: "done" | "failed"; note?: string }) {
+    const prov = this.authProvider(providerToken);
+    return tx(this.db, () => {
+      const job = this.job(jobId);
+      if (job.provider_id !== prov.id) throw new BazaarError(403, "not_your_job", "job belongs to another provider");
+      if (job.state !== "RUNNING") throw new BazaarError(409, "not_running", `job is ${job.state}`);
+      const report = { status: r.status, note: r.note ?? "", at: this.now().toISOString() };
+      this.db.prepare("UPDATE jobs SET report = ? WHERE id = ?").run(JSON.stringify(report), jobId);
+      this.emit("job.reported", { task_id: job.task_id, job_id: jobId, provider_id: prov.id, ...report });
+      if (r.status === "failed") {
+        this.refund(job, `provider reported failure: ${r.note ?? ""}`.trim(), null);
+        this.remember(job, false, r.note ?? "provider reported failure");
+      } else {
+        this.setState(job, "VERIFYING");
+      }
+      return this.job(jobId);
+    });
+  }
+
+  // ---------- verifier side ----------
+
+  /**
+   * Evidence from an independent verifier. This is the only thing that can release funds.
+   * Low confidence leaves the job in VERIFYING with needs_check = 1 for a human to resolve.
+   */
+  submitEvidence(verifierToken: string | undefined, jobId: string, ev: { done: boolean; confidence: number; reason: string; image_ref?: string }) {
+    const verifier = this.authVerifier(verifierToken);
+    return tx(this.db, () => {
+      const job = this.job(jobId);
+      if (job.state !== "RUNNING" && job.state !== "VERIFYING") throw new BazaarError(409, "not_verifiable", `job is ${job.state}`);
+      if (typeof ev.done !== "boolean" || typeof ev.confidence !== "number") throw new BazaarError(400, "bad_evidence", "done (boolean) and confidence (number) are required");
+      const evidence = { ...ev, verifier: verifier.id, at: this.now().toISOString() };
+      this.db.prepare("UPDATE jobs SET evidence = ? WHERE id = ?").run(JSON.stringify(evidence), jobId);
+      this.emit("evidence.received", { task_id: job.task_id, job_id: jobId, ...evidence });
+
+      if (ev.confidence < this.cfg.evidenceConfidence) {
+        if (job.state === "RUNNING") this.setState(job, "VERIFYING");
+        this.db.prepare("UPDATE jobs SET needs_check = 1 WHERE id = ?").run(jobId);
+        this.emit("evidence.needs_human", { task_id: job.task_id, job_id: jobId, confidence: ev.confidence });
+        return this.job(jobId);
+      }
+
+      const report = job.report ? JSON.parse(job.report) : null;
+      if (ev.done) {
+        this.release(job, ev.image_ref ?? null);
+        this.remember(job, true, ev.reason);
+      } else {
+        this.refund(job, `verification failed: ${ev.reason}`, ev.image_ref ?? null);
+        this.remember(job, false, ev.reason);
+        if (report?.status === "done") {
+          // Claimed done, evidence says no: this costs reputation.
+          this.db.prepare("UPDATE providers SET reputation = reputation - 2 WHERE id = ?").run(job.provider_id);
+          this.emit("provider.claim_contradicted", { task_id: job.task_id, job_id: jobId, provider_id: job.provider_id });
+        }
+      }
+      return this.job(jobId);
+    });
+  }
+
+  /** Human resolves a job the verifier was not sure about. */
+  resolve(jobId: string, outcome: "release" | "refund", note: string) {
+    return tx(this.db, () => {
+      const job = this.job(jobId);
+      if (job.state !== "VERIFYING") throw new BazaarError(409, "not_verifying", `job is ${job.state}`);
+      if (outcome === "release") { this.release(job, null); this.remember(job, true, `human check: ${note}`); }
+      else { this.refund(job, `human check: ${note}`, null); this.remember(job, false, `human check: ${note}`); }
+      this.db.prepare("UPDATE jobs SET needs_check = 0 WHERE id = ?").run(jobId);
+      return this.job(jobId);
+    });
+  }
+
+  private release(job: Job, evidenceRef: string | null): void {
+    this.setState(job, "RELEASED");
+    transfer(this.db, { from: ESCROW, to: job.provider_id, amount: job.price, jobId: job.id, reason: "released on verified evidence", evidenceRef: evidenceRef ?? undefined, now: this.now() });
+    this.db.prepare("UPDATE tasks SET status = 'done' WHERE id = ?").run(job.task_id);
+    this.db.prepare("UPDATE providers SET reputation = reputation + 1 WHERE id = ?").run(job.provider_id);
+    this.emit("escrow.released", { task_id: job.task_id, job_id: job.id, provider_id: job.provider_id, amount: job.price, evidence_ref: evidenceRef });
+  }
+
+  private refund(job: Job, reason: string, evidenceRef: string | null): void {
+    const task = this.task(job.task_id);
+    this.setState(job, "REFUNDED");
+    transfer(this.db, { from: ESCROW, to: task.payer, amount: job.price, jobId: job.id, reason, evidenceRef: evidenceRef ?? undefined, now: this.now() });
+    this.db.prepare("UPDATE tasks SET committed = committed - ? WHERE id = ?").run(job.price, task.id);
+    this.emit("escrow.refunded", { task_id: task.id, job_id: job.id, provider_id: job.provider_id, amount: job.price, reason, evidence_ref: evidenceRef });
+  }
+
+  private remember(job: Job, success: boolean, reason: string): void {
+    const task = this.task(job.task_id);
+    this.db.prepare(
+      `INSERT INTO memory (object_type, provider_id, attempts, successes, last_reason) VALUES (?, ?, 1, ?, ?)
+       ON CONFLICT(object_type, provider_id) DO UPDATE SET attempts = attempts + 1, successes = successes + excluded.successes, last_reason = excluded.last_reason`,
+    ).run(task.object_type, job.provider_id, success ? 1 : 0, reason);
+  }
+
+  // ---------- timeouts ----------
+
+  /** Refund locked/running jobs past their deadline; cancel approvals nobody answered. */
+  sweep(): number {
+    const nowIso = this.now().toISOString();
+    const due = this.db.prepare(
+      "SELECT * FROM jobs WHERE state IN ('PENDING_APPROVAL', 'LOCKED', 'RUNNING') AND deadline_at < ?",
+    ).all(nowIso) as unknown as Job[];
+    for (const job of due) {
+      tx(this.db, () => {
+        if (job.state === "PENDING_APPROVAL") {
+          this.setState(job, "CANCELLED");
+          this.emit("hire.approval_timeout", { task_id: job.task_id, job_id: job.id });
+        } else {
+          this.refund(job, "timeout: provider did not finish in time", null);
+          this.remember(job, false, "timeout");
+        }
+      });
+    }
+    return due.length;
+  }
+}

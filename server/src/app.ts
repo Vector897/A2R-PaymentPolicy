@@ -1,0 +1,196 @@
+import { createServer, type IncomingMessage, type ServerResponse, type Server } from "node:http";
+import { readFile } from "node:fs/promises";
+import { extname, join, normalize } from "node:path";
+import { timingSafeEqual } from "node:crypto";
+import { Bazaar, BazaarError } from "./bazaar.ts";
+import { verifyLedger } from "./ledger.ts";
+
+const MAX_BODY = 8 * 1024 * 1024; // evidence photos are sent as data URLs
+
+export interface AppOptions {
+  bazaar: Bazaar;
+  operatorToken: string;
+  /** Folder with the dashboard's static files. */
+  staticDir?: string;
+  /** Folder where evidence images are stored. */
+  evidenceDir?: string;
+}
+
+type Handler = (req: IncomingMessage, res: ServerResponse, params: Record<string, string>, url: URL) => Promise<unknown> | unknown;
+
+interface Route { method: string; pattern: RegExp; keys: string[]; handler: Handler }
+
+function route(method: string, path: string, handler: Handler): Route {
+  const keys: string[] = [];
+  const pattern = new RegExp("^" + path.replace(/:([a-z_]+)/g, (_m, k) => { keys.push(k); return "([^/]+)"; }) + "$");
+  return { method, pattern, keys, handler };
+}
+
+async function readJson(req: IncomingMessage): Promise<any> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += (chunk as Buffer).length;
+    if (size > MAX_BODY) throw new BazaarError(413, "too_large", "request body too large");
+    chunks.push(chunk as Buffer);
+  }
+  if (!chunks.length) return {};
+  try { return JSON.parse(Buffer.concat(chunks).toString("utf8")); }
+  catch { throw new BazaarError(400, "bad_json", "body is not valid JSON"); }
+}
+
+function bearer(req: IncomingMessage): string | undefined {
+  const h = req.headers.authorization;
+  return h?.startsWith("Bearer ") ? h.slice(7) : undefined;
+}
+
+function sameSecret(a: string | undefined, b: string): boolean {
+  if (!a) return false;
+  const x = Buffer.from(a), y = Buffer.from(b);
+  return x.length === y.length && timingSafeEqual(x, y);
+}
+
+function send(res: ServerResponse, status: number, body: unknown): void {
+  res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+  res.end(JSON.stringify(body, null, 2));
+}
+
+const MIME: Record<string, string> = {
+  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
+  ".json": "application/json", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".svg": "image/svg+xml",
+};
+
+export function createApp(opts: AppOptions): Server {
+  const bz = opts.bazaar;
+  const requireOperator = (req: IncomingMessage) => {
+    if (!sameSecret(bearer(req), opts.operatorToken)) throw new BazaarError(401, "bad_operator_token", "operator token missing or invalid");
+  };
+
+  const routes: Route[] = [
+    route("GET", "/health", () => ({ ok: true, service: "robobazaar", time: bz.now().toISOString() })),
+
+    // Discovery
+    route("GET", "/providers", () => ({ providers: bz.providers() })),
+
+    // Tasks (created by the payer's agent through the plugin; operator token protects them)
+    route("POST", "/tasks", async (req) => {
+      requireOperator(req);
+      const b = await readJson(req);
+      return bz.createTask({ payer: b.payer, description: String(b.description ?? ""), objectType: String(b.object_type ?? ""), budget: Number(b.budget) });
+    }),
+    route("GET", "/tasks/:id", (_q, _s, p) => bz.taskContext(p.id)),
+    route("GET", "/tasks/:id/recommend", (_q, _s, p) => bz.recommend(p.id)),
+
+    // Hire: step 1 returns 402 with a quote; step 2 carries X-PAYMENT
+    route("POST", "/providers/:id/jobs", async (req, res, p) => {
+      const b = await readJson(req);
+      const payment = req.headers["x-payment"];
+      if (typeof payment !== "string" || !payment) {
+        const quote = bz.quote(String(b.task_id ?? ""), p.id);
+        send(res, 402, { error: "payment_required", ...quote });
+        return undefined;
+      }
+      const out = bz.pay(p.id, payment);
+      send(res, out.job.state === "PENDING_APPROVAL" ? 202 : 201, out);
+      return undefined;
+    }),
+
+    // Jobs
+    route("GET", "/jobs/next", (req, res, _p, url) => {
+      void url;
+      const claim = bz.claimNext(bearer(req));
+      if (!claim) { res.writeHead(204); res.end(); return undefined; }
+      return claim;
+    }),
+    route("GET", "/jobs/:id", (_q, _s, p) => bz.job(p.id)),
+    route("POST", "/jobs/:id/approve", async (req, _s, p) => {
+      const b = await readJson(req);
+      if (b.payer_sig) return bz.approve(p.id, { payerSig: String(b.payer_sig) });
+      requireOperator(req);
+      return bz.approve(p.id, { operator: true });
+    }),
+    route("POST", "/jobs/:id/reject", (req, _s, p) => { requireOperator(req); return bz.reject(p.id); }),
+    route("POST", "/jobs/:id/report", async (req, _s, p) => {
+      const b = await readJson(req);
+      if (b.status !== "done" && b.status !== "failed") throw new BazaarError(400, "bad_status", "status must be done or failed");
+      return bz.report(bearer(req), p.id, { status: b.status, note: b.note });
+    }),
+    route("POST", "/jobs/:id/evidence", async (req, _s, p) => {
+      const b = await readJson(req);
+      bz.authVerifier(bearer(req));
+      let imageRef: string | undefined = typeof b.image_ref === "string" ? b.image_ref : undefined;
+      if (typeof b.image === "string" && b.image.startsWith("data:image/") && opts.evidenceDir) {
+        const m = /^data:image\/(png|jpe?g);base64,(.+)$/.exec(b.image);
+        if (!m) throw new BazaarError(400, "bad_image", "image must be a png or jpeg data URL");
+        const { writeFile, mkdir } = await import("node:fs/promises");
+        await mkdir(opts.evidenceDir, { recursive: true });
+        const name = `${p.id}-${Date.now()}.${m[1] === "png" ? "png" : "jpg"}`;
+        await writeFile(join(opts.evidenceDir, name), Buffer.from(m[2], "base64"));
+        imageRef = `/evidence/${name}`;
+      }
+      return bz.submitEvidence(bearer(req), p.id, {
+        done: b.done, confidence: Number(b.confidence), reason: String(b.reason ?? ""), image_ref: imageRef,
+      });
+    }),
+    route("POST", "/jobs/:id/resolve", async (req, _s, p) => {
+      requireOperator(req);
+      const b = await readJson(req);
+      if (b.outcome !== "release" && b.outcome !== "refund") throw new BazaarError(400, "bad_outcome", "outcome must be release or refund");
+      return bz.resolve(p.id, b.outcome, String(b.note ?? ""));
+    }),
+
+    // Ledger and accounts
+    route("GET", "/ledger", () => ({ entries: bz.db.prepare("SELECT * FROM ledger ORDER BY seq").all() })),
+    route("GET", "/ledger/verify", () => verifyLedger(bz.db)),
+    route("GET", "/accounts", () => ({ accounts: bz.db.prepare("SELECT * FROM accounts ORDER BY kind, id").all() })),
+
+    // Timeline for the dashboard: JSON, or a live stream with ?stream=1
+    route("GET", "/events", (req, res, _p, url) => {
+      const after = Number(url.searchParams.get("after") ?? 0);
+      if (url.searchParams.get("stream") !== "1") return { events: bz.events(after) };
+      res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
+      for (const e of bz.events(after)) res.write(`data: ${JSON.stringify(e)}\n\n`);
+      const off = bz.onEvent((e) => res.write(`data: ${JSON.stringify(e)}\n\n`));
+      const ping = setInterval(() => res.write(": ping\n\n"), 15000);
+      req.on("close", () => { off(); clearInterval(ping); });
+      return undefined;
+    }),
+  ];
+
+  async function serveStatic(dir: string, urlPath: string, res: ServerResponse): Promise<boolean> {
+    const rel = normalize(decodeURIComponent(urlPath)).replace(/^([/\\])+/, "");
+    if (rel.includes("..")) return false;
+    try {
+      const data = await readFile(join(dir, rel || "index.html"));
+      res.writeHead(200, { "content-type": MIME[extname(rel || "index.html")] ?? "application/octet-stream" });
+      res.end(data);
+      return true;
+    } catch { return false; }
+  }
+
+  return createServer(async (req, res) => {
+    const url = new URL(req.url ?? "/", "http://localhost");
+    try {
+      for (const r of routes) {
+        if (r.method !== req.method) continue;
+        const m = r.pattern.exec(url.pathname);
+        if (!m) continue;
+        const params = Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])]));
+        const out = await r.handler(req, res, params, url);
+        if (out !== undefined && !res.headersSent) send(res, 200, out);
+        return;
+      }
+      if (req.method === "GET" && url.pathname.startsWith("/evidence/") && opts.evidenceDir) {
+        if (await serveStatic(opts.evidenceDir, url.pathname.slice("/evidence/".length), res)) return;
+      }
+      if (req.method === "GET" && opts.staticDir) {
+        if (await serveStatic(opts.staticDir, url.pathname, res)) return;
+      }
+      send(res, 404, { error: "not_found", path: url.pathname });
+    } catch (err) {
+      if (res.headersSent) { res.end(); return; }
+      if (err instanceof BazaarError) send(res, err.status, { error: err.code, message: err.message, details: err.details });
+      else { console.error(err); send(res, 500, { error: "internal", message: (err as Error).message }); }
+    }
+  });
+}
