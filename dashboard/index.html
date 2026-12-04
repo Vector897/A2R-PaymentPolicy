@@ -3,106 +3,232 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>RoboBazaar</title>
-  <link rel="stylesheet" href="style.css">
+  <title>A2R-PaymentPolicy</title>
+  <link rel="stylesheet" href="story.css">
 </head>
 <body>
-  <header class="topbar">
+  <header class="bar">
     <div class="brand">
-      <span class="logo">RB</span>
+      <span class="logo">A2R</span>
       <div>
-        <h1>RoboBazaar</h1>
-        <p>让你的 OpenClaw 雇机器人办事：先派机器人，做不到带着现场交给人；积分托管，有证据才付款</p>
+        <h1>A2R-PaymentPolicy</h1>
+        <p data-i18n="tagline"></p>
       </div>
     </div>
-    <div class="stats">
-      <div class="stat"><span>我的积分</span><b id="stat-balance">–</b></div>
-      <div class="stat"><span>托管中</span><b id="stat-escrow">–</b></div>
-      <div class="stat"><span>自动付款上限</span><b id="stat-limit">–</b></div>
-      <button class="stat ledger-chip" id="ledger-chip" title="重新计算全部哈希和余额">账本 <b id="stat-ledger">–</b></button>
-    </div>
-    <div class="top-actions">
-      <span class="mode" id="mode">–</span>
-      <button class="ghost" id="btn-reset">重置演示</button>
+    <div class="switches">
+      <div class="seg" role="group" aria-label="mode">
+        <button data-mode="story" class="on" data-i18n="modeStory"></button>
+        <button data-mode="live" data-i18n="modeLive"></button>
+      </div>
+      <div class="seg" role="group" aria-label="language">
+        <button data-lang="zh" class="on">中文</button>
+        <button data-lang="en">EN</button>
+      </div>
+      <a class="link" href="/console.html" data-i18n="console"></a>
     </div>
   </header>
 
-  <main class="grid">
-    <!-- Column 1: task, price list, recommendation -->
-    <section class="col">
-      <div class="card">
-        <h2>1 · 发布任务</h2>
-        <form id="task-form">
-          <label>任务描述<input name="description" value="把桌上的软球放进盒子" required></label>
-          <div class="row">
-            <label>物体类型
-              <select name="object_type">
-                <option value="soft ball">软球 soft ball</option>
-                <option value="cube">方块 cube</option>
-                <option value="crawfish">小龙虾玩偶 crawfish</option>
-                <option value="egg">鸡蛋 egg</option>
-                <option value="cup">杯子 cup</option>
-              </select>
-            </label>
-            <label>预算（积分）<input name="budget" type="number" min="1" value="6" required></label>
-          </div>
-          <div class="row">
-            <button type="submit">发布任务</button>
-            <button type="button" id="btn-agent" class="primary" disabled>让 Agent 自动执行</button>
-          </div>
-        </form>
-        <p class="hint" id="current-task">还没有任务</p>
+  <main class="layout">
+    <section class="stage-wrap">
+      <svg id="stage" viewBox="0 0 1200 640" role="img" aria-label="workflow">
+        <defs>
+          <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" class="arrowhead"></path>
+          </marker>
+          <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+            <feGaussianBlur stdDeviation="6" result="b"></feGaussianBlur>
+            <feMerge><feMergeNode in="b"></feMergeNode><feMergeNode in="SourceGraphic"></feMergeNode></feMerge>
+          </filter>
+        </defs>
+
+        <!-- paths (drawn first so nodes sit on top) -->
+        <g class="paths">
+          <path id="p-task" d="M 210 310 H 298" marker-end="url(#arrow)"></path>
+          <path id="p-pol" d="M 422 310 H 468" marker-end="url(#arrow)"></path>
+          <path id="p-e1" d="M 620 296 H 690 V 193 H 758" marker-end="url(#arrow)"></path>
+          <path id="p-e2" d="M 620 313 H 758" marker-end="url(#arrow)"></path>
+          <path id="p-e3" d="M 620 330 H 690 V 433 H 758" marker-end="url(#arrow)"></path>
+          <path id="p-scene" d="M 470 100 H 125 V 248" marker-end="url(#arrow)"></path>
+          <path id="p-watch" d="M 1096 168 V 100 H 622" marker-end="url(#arrow)"></path>
+          <path id="p-verdict" d="M 545 142 V 260" marker-end="url(#arrow)"></path>
+          <path id="p-wallet" d="M 196 411 H 545 V 360" marker-end="url(#arrow)"></path>
+        </g>
+        <g class="path-labels">
+          <text id="lbl-quote" x="300" y="232" class="plabel"></text>
+          <text id="lbl-verdict" x="556" y="210" class="plabel"></text>
+          <text id="lbl-scene" x="200" y="90" class="plabel"></text>
+        </g>
+
+        <!-- Agent -->
+        <g id="n-agent" class="node">
+          <rect x="40" y="250" width="170" height="120" rx="14"></rect>
+          <text x="125" y="295" class="title">OpenClaw</text>
+          <text x="125" y="320" class="sub" data-i18n="agentSub"></text>
+          <text x="125" y="348" class="tiny" data-i18n="agentModel"></text>
+        </g>
+        <g id="n-wallet" class="node wallet">
+          <rect x="55" y="386" width="140" height="50" rx="10"></rect>
+          <text x="125" y="406" class="tiny" data-i18n="wallet"></text>
+          <text id="t-wallet" x="125" y="428" class="num">30</text>
+        </g>
+        <g id="bubble" class="bubble" opacity="0">
+          <path d="M 52 452 h 60 l 20 -14 l 2 14 h 166 a 12 12 0 0 1 12 12 v 60 a 12 12 0 0 1 -12 12 h -248 a 12 12 0 0 1 -12 -12 v -60 a 12 12 0 0 1 12 -12 z"></path>
+          <text id="t-bubble1" x="58" y="486" class="btext"></text>
+          <text id="t-bubble2" x="58" y="512" class="btext dim"></text>
+        </g>
+
+        <!-- Policy -->
+        <g id="n-policy" class="node">
+          <polygon points="360,248 422,310 360,372 298,310"></polygon>
+          <text x="360" y="306" class="title small" data-i18n="policy"></text>
+          <text id="t-policy" x="360" y="328" class="tiny" data-i18n="policySub"></text>
+        </g>
+
+        <!-- Escrow -->
+        <g id="n-escrow" class="node escrow">
+          <rect x="470" y="262" width="150" height="96" rx="14"></rect>
+          <text x="545" y="292" class="title small" data-i18n="escrow"></text>
+          <text id="t-escrow" x="545" y="330" class="num big">0</text>
+          <text x="545" y="349" class="tiny" data-i18n="credits"></text>
+        </g>
+
+        <!-- PineaCAM -->
+        <g id="n-cam" class="node cam">
+          <rect x="470" y="58" width="150" height="84" rx="14"></rect>
+          <circle cx="500" cy="100" r="13" class="lens"></circle>
+          <circle cx="500" cy="100" r="5" class="lens-dot"></circle>
+          <text x="560" y="94" class="title small">PineaCAM</text>
+          <text id="t-cam" x="560" y="116" class="tiny" data-i18n="camSub"></text>
+        </g>
+
+        <!-- Executors: action ladder -->
+        <g id="n-e1" class="node exec">
+          <rect x="760" y="150" width="230" height="86" rx="12"></rect>
+          <text x="776" y="176" class="ehead" data-i18n="e1Title"></text>
+          <text x="776" y="198" class="tiny left" data-i18n="e1Sub"></text>
+          <text id="t-e1-rate" x="776" y="222" class="tiny left"></text>
+          <text x="974" y="178" class="price">1</text>
+          <text id="t-e1-state" x="974" y="222" class="estate"></text>
+        </g>
+        <g id="n-e2" class="node exec">
+          <rect x="760" y="270" width="230" height="86" rx="12"></rect>
+          <text x="776" y="296" class="ehead" data-i18n="e2Title"></text>
+          <text x="776" y="318" class="tiny left" data-i18n="e2Sub"></text>
+          <text id="t-e2-rate" x="776" y="342" class="tiny left"></text>
+          <text x="974" y="298" class="price">2</text>
+          <text id="t-e2-state" x="974" y="342" class="estate"></text>
+        </g>
+        <g id="n-e3" class="node exec human">
+          <rect x="760" y="390" width="230" height="86" rx="12"></rect>
+          <text x="776" y="416" class="ehead" data-i18n="e3Title"></text>
+          <text x="776" y="438" class="tiny left" data-i18n="e3Sub"></text>
+          <text id="t-e3-rate" x="776" y="462" class="tiny left"></text>
+          <text x="974" y="418" class="price">4</text>
+          <text id="t-e3-state" x="974" y="462" class="estate"></text>
+        </g>
+        <text x="875" y="135" class="caption" data-i18n="ladder"></text>
+
+        <!-- Table scene (what the camera sees) -->
+        <g id="scene" class="scene">
+          <rect x="1008" y="170" width="176" height="210" rx="12" class="scene-bg"></rect>
+          <text x="1096" y="192" class="tiny" data-i18n="sceneTitle"></text>
+          <line x1="1018" y1="342" x2="1174" y2="342" class="table"></line>
+          <rect id="box" x="1112" y="304" width="52" height="38" class="boxshape"></rect>
+          <text x="1138" y="360" class="tiny" data-i18n="box"></text>
+          <rect id="cup" x="1078" y="318" width="16" height="24" rx="3" class="cup" opacity="0"></rect>
+          <g id="gripper" transform="translate(1046,214)">
+            <line x1="0" y1="-14" x2="0" y2="0" class="arm"></line>
+            <path d="M -9 0 L 9 0 M -9 0 L -9 12 M 9 0 L 9 12" class="arm"></path>
+          </g>
+          <circle id="ball" cx="1046" cy="332" r="10" class="ball"></circle>
+          <rect id="scanline" x="1012" y="198" width="168" height="3" class="scan" opacity="0"></rect>
+          <text id="t-scene" x="1096" y="398" class="tiny scene-note"></text>
+        </g>
+
+        <!-- Approval popup (OpenClaw plugin approval) -->
+        <g id="approval" class="approval" opacity="0" pointer-events="none">
+          <rect x="320" y="446" width="300" height="112" rx="12"></rect>
+          <text x="338" y="472" class="ahead" data-i18n="approvalHead"></text>
+          <text id="t-approval" x="338" y="496" class="atext"></text>
+          <g id="btn-allow" class="abtn ok"><rect x="338" y="512" width="120" height="32" rx="8"></rect><text x="398" y="533" data-i18n="allowOnce"></text></g>
+          <g id="btn-deny" class="abtn"><rect x="472" y="512" width="120" height="32" rx="8"></rect><text x="532" y="533" data-i18n="deny"></text></g>
+        </g>
+
+        <!-- Ledger chain -->
+        <g id="ledger" class="ledger"><text x="40" y="592" class="caption left" data-i18n="ledger"></text></g>
+
+        <g id="coins"></g>
+      </svg>
+
+      <!-- State machine strip -->
+      <div class="fsm" id="fsm">
+        <span data-s="QUOTE" data-i18n="sQuote"></span><i>→</i>
+        <span data-s="APPROVE" data-i18n="sApprove"></span><i>→</i>
+        <span data-s="LOCKED" data-i18n="sLocked"></span><i>→</i>
+        <span data-s="RUNNING" data-i18n="sRunning"></span><i>→</i>
+        <span data-s="VERIFYING" data-i18n="sVerifying"></span><i>→</i>
+        <span data-s="RELEASED" class="good" data-i18n="sReleased"></span><i>/</i>
+        <span data-s="REFUNDED" class="bad" data-i18n="sRefunded"></span>
+      </div>
+    </section>
+
+    <aside class="side">
+      <div class="card narr">
+        <div class="stepno" id="stepno"></div>
+        <h2 id="n-title"></h2>
+        <p id="n-body"></p>
+      </div>
+
+      <div class="card controls" id="controls-story">
+        <button id="btn-play" class="primary" data-i18n="play"></button>
+        <button id="btn-next" data-i18n="next"></button>
+        <button id="btn-restart" data-i18n="restart"></button>
+        <label class="speed"><span data-i18n="speed"></span>
+          <select id="speed"><option value="0.7">0.7×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option></select>
+        </label>
+        <label class="speed"><span data-i18n="scenario"></span>
+          <select id="scenario"><option value="ball" data-i18n="scBall"></option><option value="obstacle" data-i18n="scObstacle"></option></select>
+        </label>
+      </div>
+
+      <div class="card controls" id="controls-live" hidden>
+        <p class="hint" id="live-status"></p>
+        <div class="row">
+          <select id="live-object">
+            <option value="soft ball" data-i18n="objBall"></option>
+            <option value="crawfish" data-i18n="objCrawfish"></option>
+            <option value="cube" data-i18n="objCube"></option>
+          </select>
+          <label class="check"><input type="checkbox" id="live-obstacle"> <span data-i18n="obstacle"></span></label>
+        </div>
+        <div class="row">
+          <button id="btn-live-start" class="primary" data-i18n="liveStart"></button>
+          <button id="btn-live-human" disabled data-i18n="humanDone"></button>
+        </div>
       </div>
 
       <div class="card">
-        <h2>价目表 · 每个动作花多少</h2>
-        <table class="prices">
-          <thead><tr><th>动作</th><th>谁做</th><th class="num">花费</th></tr></thead>
-          <tbody id="price-body"></tbody>
+        <h3 data-i18n="budgetHead"></h3>
+        <div class="meter"><div id="m-paid"></div><div id="m-locked"></div></div>
+        <div class="legend">
+          <span><b id="v-budget">8</b> <em data-i18n="budget"></em></span>
+          <span class="c-lock"><b id="v-locked">0</b> <em data-i18n="lockedNow"></em></span>
+          <span class="c-paid"><b id="v-paid">0</b> <em data-i18n="paid"></em></span>
+          <span class="c-ref"><b id="v-refunded">0</b> <em data-i18n="refunded"></em></span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 data-i18n="planHead"></h3>
+        <table class="plan">
+          <thead><tr><th data-i18n="thAction"></th><th class="num" data-i18n="thPrice"></th><th class="num" data-i18n="thRate"></th><th class="num" data-i18n="thExp"></th></tr></thead>
+          <tbody id="plan-body"></tbody>
         </table>
-        <p class="hint">花费只在托管锁定时扣出；验证不通过全额退回。演示积分，不涉及真实资金。</p>
+        <p class="hint" data-i18n="planHint"></p>
       </div>
-
-      <div class="card">
-        <h2>2 · 推荐 · 按期望花费排序</h2>
-        <p class="hint">期望花费 = 报价 + (1 − 成功率) × 兜底报价。成功率来自同类物体的历史记录。</p>
-        <ol class="reco" id="reco"><li class="empty">发布任务后显示</li></ol>
-      </div>
-    </section>
-
-    <!-- Column 2: workflow and timeline -->
-    <section class="col wide">
-      <div class="card">
-        <h2>3 · 工作流</h2>
-        <div class="attempts" id="attempts"><p class="empty">还没有雇佣</p></div>
-      </div>
-      <div class="card grow">
-        <h2>时间线</h2>
-        <ul class="timeline" id="timeline"></ul>
-      </div>
-    </section>
-
-    <!-- Column 3: approvals, human desk, ledger -->
-    <section class="col">
-      <div class="card attention" id="approval-card">
-        <h2>待你批准</h2>
-        <div id="approvals"><p class="empty">没有待批准的雇佣</p></div>
-        <p class="hint">真实使用时，这个按钮出现在 OpenClaw 聊天里（插件审批），由 Gateway 处理，模型无法替你点。</p>
-      </div>
-
-      <div class="card">
-        <h2>人工接手台 · 主从臂遥操作</h2>
-        <div id="human"><p class="empty">没有派给人的任务</p></div>
-      </div>
-
-      <div class="card">
-        <h2>账本 · 每条记录带上一条的哈希</h2>
-        <ul class="ledger" id="ledger"></ul>
-      </div>
-    </section>
+    </aside>
   </main>
 
-  <div class="toast" id="toast" hidden></div>
-  <script src="app.js"></script>
+  <script src="story.js"></script>
 </body>
 </html>

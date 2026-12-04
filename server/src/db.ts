@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS providers (
   price        INTEGER NOT NULL CHECK (price > 0),
   prior_success REAL NOT NULL,         -- success rate assumed before any history
   priors       TEXT NOT NULL DEFAULT '{}', -- provider-declared success rate per object type (JSON)
+  actions      TEXT NOT NULL DEFAULT '[]', -- action ladder: [{id, name, price, prior, priors, needs_clear_path}]
   description  TEXT NOT NULL,
   token_hash   TEXT NOT NULL,
   active       INTEGER NOT NULL DEFAULT 1,
@@ -56,6 +57,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   budget      INTEGER NOT NULL CHECK (budget > 0),
   committed   INTEGER NOT NULL DEFAULT 0,  -- locked + released, minus refunds
   status      TEXT NOT NULL,               -- open | done | abandoned
+  scene       TEXT,                        -- camera scene analysis before the task (JSON)
   created_at  TEXT NOT NULL
 );
 
@@ -63,6 +65,7 @@ CREATE TABLE IF NOT EXISTS quotes (
   id          TEXT PRIMARY KEY,
   task_id     TEXT NOT NULL REFERENCES tasks(id),
   provider_id TEXT NOT NULL REFERENCES providers(id),
+  action      TEXT NOT NULL DEFAULT 'default',
   price       INTEGER NOT NULL,
   nonce       TEXT NOT NULL,
   expires_at  TEXT NOT NULL,
@@ -75,6 +78,7 @@ CREATE TABLE IF NOT EXISTS jobs (
   task_id     TEXT NOT NULL REFERENCES tasks(id),
   provider_id TEXT NOT NULL REFERENCES providers(id),
   quote_id    TEXT NOT NULL REFERENCES quotes(id),
+  action      TEXT NOT NULL DEFAULT 'default',
   price       INTEGER NOT NULL,
   state       TEXT NOT NULL,
   approved_by TEXT,
@@ -88,7 +92,7 @@ CREATE TABLE IF NOT EXISTS jobs (
 
 CREATE TABLE IF NOT EXISTS memory (
   object_type TEXT NOT NULL,
-  provider_id TEXT NOT NULL,
+  provider_id TEXT NOT NULL,              -- offer key: provider#action
   attempts    INTEGER NOT NULL DEFAULT 0,
   successes   INTEGER NOT NULL DEFAULT 0,
   last_reason TEXT,

@@ -23,9 +23,14 @@ export interface DemoOptions {
   random: boolean;
 }
 
-/** Simulated arm success rate by object type. Soft and round things are hard for a simple gripper. */
-const ARM_SUCCESS: Record<string, number> = {
-  cube: 0.95, block: 0.95, "wooden block": 0.95, crawfish: 0.6, "soft ball": 0.15, ball: 0.3, egg: 0.1, cup: 0.7,
+/**
+ * Simulator ground truth: chance the arm really gets the object into the box, per action and object.
+ * Soft and round things defeat a simple grasp; a careful grasp (slow approach, soft grip, path around obstacles)
+ * handles the crawfish toy but still not a soft ball or an egg.
+ */
+const ARM_SUCCESS: Record<string, Record<string, number>> = {
+  "simple-grasp": { cube: 0.95, block: 0.95, cup: 0.7, crawfish: 0.45, "soft ball": 0.15, ball: 0.3, egg: 0.1 },
+  "careful-grasp": { cube: 0.97, block: 0.97, cup: 0.85, crawfish: 0.75, "soft ball": 0.45, ball: 0.55, egg: 0.4 },
 };
 
 /** Small deterministic random generator so a rehearsed demo plays out the same way every time. */
@@ -71,8 +76,8 @@ export class Demo {
 
   // ---------- agent stand-in (same signing as the OpenClaw plugin) ----------
 
-  hire(taskId: string, providerId: string, approvedByHuman = false) {
-    const q = this.bz.quote(taskId, providerId);
+  hire(taskId: string, providerId: string, approvedByHuman = false, actionId?: string) {
+    const q = this.bz.quote(taskId, providerId, actionId);
     const payer = this.secrets.payer;
     const approvedBy = approvedByHuman ? "human" : undefined;
     const sig = signMessage(payer.privateKeyPem, paymentMessage({ quoteId: q.quote_id, nonce: q.nonce, amount: q.price, payer: payer.id, approvedBy }));
@@ -83,6 +88,20 @@ export class Demo {
   approve(jobId: string) {
     const payer = this.secrets.payer;
     return this.bz.approve(jobId, { payerSig: signMessage(payer.privateKeyPem, approvalMessage(jobId, payer.id)) });
+  }
+
+  /** Stand-in for the PineaCAM perception step: describe what the camera sees before the task starts. */
+  simulateScene(taskId: string, obstacle: boolean) {
+    const task = this.bz.task(taskId);
+    return this.bz.setScene(this.secrets.verifiers["verifier:sim"], taskId, {
+      object_type: task.object_type,
+      objects: [task.object_type, "box"].concat(obstacle ? ["cup"] : []),
+      obstacles: obstacle ? ["cup between the object and the box"] : [],
+      path_clear: !obstacle,
+      notes: obstacle
+        ? "a cup stands on the straight path; plan a path around it"
+        : `path is clear; the ${task.object_type} is ${["soft ball", "egg", "ball"].includes(task.object_type) ? "soft or round, so a simple grasp may slip" : "easy to grip"}`,
+    });
   }
 
   /** A person finished the job (e.g. by teleoperating the arm with the leader arm). Updates the simulator world. */
@@ -116,17 +135,19 @@ export class Demo {
     const claim = this.bz.claimNext(token);
     if (!claim) return;
     const objectType = claim.context.task.object_type;
+    const action = claim.job.action;
     await new Promise((r) => setTimeout(r, this.opts.armMillis));
-    const p = ARM_SUCCESS[objectType] ?? 0.5;
+    const p = (ARM_SUCCESS[action] ?? ARM_SUCCESS["simple-grasp"])[objectType] ?? 0.5;
     // Rehearsed demos need the same story every time: by default the arm succeeds exactly when its
     // success rate for this object is at least 50%. DEMO_RANDOM=1 draws from the rate instead.
     const placed = this.opts.random ? this.rand() < p : p >= 0.5;
+    const how = action === "careful-grasp" ? "careful grasp" : "simple grasp";
     const note = placed
-      ? `gripper closed on the ${objectType}, moved it to the box`
-      : `${objectType} slipped out of the gripper during the lift`;
+      ? `${how}: gripper closed on the ${objectType}, moved it to the box`
+      : `${how}: the ${objectType} slipped out of the gripper during the lift`;
     this.world.set(claim.job.id, { placed, note });
     // A cheap arm only knows its motion finished, so it always claims "done". The verifier decides.
-    this.bz.report(token, claim.job.id, { status: "done", note: "motion sequence finished" });
+    this.bz.report(token, claim.job.id, { status: "done", note: `${how} motion sequence finished` });
   }
 
   private verifierStep(): void {

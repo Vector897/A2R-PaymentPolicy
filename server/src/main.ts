@@ -36,7 +36,7 @@ const sweeper = setInterval(() => {
 }, 5000);
 
 server.listen(port, host, () => {
-  console.log(`RoboBazaar listening on http://${host}:${port}`);
+  console.log(`A2R-PaymentPolicy listening on http://${host}:${port}`);
   if (demo) console.log(`demo mode: simulated arm ${demo.opts.simArm ? "on" : "off"}, simulated verifier ${demo.opts.simVerifier ? "on" : "off"}`);
 });
 

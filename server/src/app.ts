@@ -75,7 +75,7 @@ export function createApp(opts: AppOptions): Server {
   };
 
   const routes: Route[] = [
-    route("GET", "/health", () => ({ ok: true, service: "robobazaar", time: bz.now().toISOString() })),
+    route("GET", "/health", () => ({ ok: true, service: "a2r-payment-policy", time: bz.now().toISOString() })),
 
     // Discovery
     route("GET", "/providers", () => ({ providers: bz.providers() })),
@@ -89,13 +89,20 @@ export function createApp(opts: AppOptions): Server {
     route("GET", "/tasks", () => ({ tasks: bz.tasks() })),
     route("GET", "/tasks/:id", (_q, _s, p) => bz.taskContext(p.id)),
     route("GET", "/tasks/:id/recommend", (_q, _s, p) => bz.recommend(p.id)),
+    route("POST", "/tasks/:id/scene", async (req, _s, p) => {
+      const b = await readJson(req);
+      return bz.setScene(bearer(req), p.id, {
+        object_type: b.object_type, objects: b.objects, obstacles: b.obstacles,
+        path_clear: typeof b.path_clear === "boolean" ? b.path_clear : undefined, notes: b.notes,
+      });
+    }),
 
     // Hire: step 1 returns 402 with a quote; step 2 carries X-PAYMENT
     route("POST", "/providers/:id/jobs", async (req, res, p) => {
       const b = await readJson(req);
       const payment = req.headers["x-payment"];
       if (typeof payment !== "string" || !payment) {
-        const quote = bz.quote(String(b.task_id ?? ""), p.id);
+        const quote = bz.quote(String(b.task_id ?? ""), p.id, b.action ? String(b.action) : undefined);
         send(res, 402, { error: "payment_required", ...quote });
         return undefined;
       }
@@ -168,7 +175,13 @@ export function createApp(opts: AppOptions): Server {
       requireOperator(req);
       if (!opts.demo) throw new BazaarError(404, "demo_off", "demo mode is off");
       const b = await readJson(req);
-      return opts.demo.hire(String(b.task_id), String(b.provider_id), Boolean(b.approved_by_human));
+      return opts.demo.hire(String(b.task_id), String(b.provider_id), Boolean(b.approved_by_human), b.action ? String(b.action) : undefined);
+    }),
+    route("POST", "/demo/scene/:id", async (req, _s, p) => {
+      requireOperator(req);
+      if (!opts.demo) throw new BazaarError(404, "demo_off", "demo mode is off");
+      const b = await readJson(req);
+      return opts.demo.simulateScene(p.id, Boolean(b.obstacle));
     }),
     route("POST", "/demo/approve/:id", (req, _s, p) => {
       requireOperator(req);

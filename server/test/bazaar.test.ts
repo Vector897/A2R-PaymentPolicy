@@ -236,3 +236,48 @@ test("declared per-object prior: one verified failure on a soft ball sends the n
   const second = bz.recommend(task.id);
   assert.equal(second.ranked[0].provider_id, "provider:human");
 });
+
+test("action ladder: simple grasp, then careful grasp, then the human; camera obstacle skips the straight path", () => {
+  const bz = new Bazaar(openDb(":memory:"));
+  const keys = generatePayerKeys();
+  bz.registerPayer(PAYER, keys.publicKeyPem, 20);
+  const arm = bz.registerProvider({
+    id: "provider:arm", name: "arm", kind: "robot", tier: 1, price: 1, priorSuccess: 0.85, description: "",
+    actions: [
+      { id: "simple-grasp", name: "simple", price: 1, prior: 0.85, priors: { "soft ball": 0.4 }, needs_clear_path: true },
+      { id: "careful-grasp", name: "careful", price: 2, prior: 0.9, priors: { "soft ball": 0.6 } },
+    ],
+  });
+  bz.registerProvider({ id: "provider:human", name: "human", kind: "human", tier: 4, price: 4, priorSuccess: 0.95, description: "",
+    actions: [{ id: "teleop", name: "teleop", price: 4, prior: 0.95 }] });
+  const cam = bz.registerVerifier("verifier:cam", "cam");
+  const hire = (taskId: string, providerId: string, action: string, approvedBy?: string) => {
+    const q = bz.quote(taskId, providerId, action);
+    assert.equal(q.price, action === "careful-grasp" ? 2 : action === "teleop" ? 4 : 1);
+    const sig = signMessage(keys.privateKeyPem, paymentMessage({ quoteId: q.quote_id, nonce: q.nonce, amount: q.price, payer: PAYER, approvedBy }));
+    return bz.pay(providerId, encodeAuthorization({ quote_id: q.quote_id, nonce: q.nonce, amount: q.price, payer: PAYER, approved_by: approvedBy, sig })).job;
+  };
+  const fail = (jobId: string) => { bz.claimNext(arm); bz.submitEvidence(cam, jobId, { done: false, confidence: 0.9, reason: "slipped" }); };
+  const top = (taskId: string) => { const r = bz.recommend(taskId).ranked[0]; return `${r.provider_id}#${r.action}`; };
+
+  const t = bz.createTask({ payer: PAYER, description: "ball", objectType: "soft ball", budget: 10 });
+  assert.equal(top(t.id), "provider:arm#simple-grasp");      // 1 + 0.6*4 = 3.4
+  const j1 = hire(t.id, "provider:arm", "simple-grasp");
+  assert.equal(j1.action, "simple-grasp");
+  fail(j1.id);
+  assert.equal(top(t.id), "provider:arm#careful-grasp");     // 2 + 0.4*4 = 3.6 < 4
+  fail(hire(t.id, "provider:arm", "careful-grasp").id);
+  assert.equal(top(t.id), "provider:human#teleop");
+
+  // Memory: the next soft ball goes straight to the human
+  const t2 = bz.createTask({ payer: PAYER, description: "ball 2", objectType: "soft ball", budget: 10 });
+  assert.equal(top(t2.id), "provider:human#teleop");
+
+  // Scene: an obstacle on the straight path removes the simple grasp before anything is tried
+  const t3 = bz.createTask({ payer: PAYER, description: "cube", objectType: "cube", budget: 10 });
+  assert.equal(top(t3.id), "provider:arm#simple-grasp");
+  bz.setScene(cam, t3.id, { obstacles: ["cup"], path_clear: false });
+  const r3 = bz.recommend(t3.id);
+  assert.equal(`${r3.ranked[0].provider_id}#${r3.ranked[0].action}`, "provider:arm#careful-grasp");
+  assert.match(r3.ranked.find((r) => r.action === "simple-grasp")!.skip!, /obstacle/);
+});

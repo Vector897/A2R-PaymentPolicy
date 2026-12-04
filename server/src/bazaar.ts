@@ -52,19 +52,42 @@ export const DEFAULT_CONFIG: BazaarConfig = {
   maxRobotFailuresPerTask: 2,
 };
 
+export interface Action {
+  id: string;
+  name: string;
+  price: number;
+  /** Success rate before any history. */
+  prior: number;
+  /** Declared success rate per object type, overriding prior. */
+  priors?: Record<string, number>;
+  /** This action takes the straight path and is unsafe when the camera sees an obstacle on it. */
+  needs_clear_path?: boolean;
+}
+
+export interface Scene {
+  object_type?: string;
+  objects?: string[];
+  obstacles?: string[];
+  path_clear?: boolean;
+  notes?: string;
+  source?: string;
+}
+
 export interface Job {
-  id: string; task_id: string; provider_id: string; quote_id: string; price: number; state: JobState;
+  id: string; task_id: string; provider_id: string; quote_id: string; action: string; price: number; state: JobState;
   approved_by: string | null; needs_check: number; report: string | null; evidence: string | null;
   created_at: string; updated_at: string; deadline_at: string;
 }
 export interface Task {
   id: string; payer: string; description: string; object_type: string; budget: number; committed: number;
-  status: string; created_at: string;
+  status: string; scene: string | null; created_at: string;
 }
 export interface Provider {
   id: string; name: string; kind: string; tier: number; price: number; prior_success: number;
-  priors: string; description: string; active: number; reputation: number;
+  priors: string; actions: string; description: string; active: number; reputation: number;
 }
+
+const offerKey = (providerId: string, actionId: string) => `${providerId}#${actionId}`;
 
 export class Bazaar {
   db: DB;
@@ -117,14 +140,15 @@ export class Bazaar {
   }
 
   /** Returns the provider's bearer token (only shown once). */
-  registerProvider(p: { id: string; name: string; kind: "robot" | "human" | "info"; tier: number; price: number; priorSuccess: number; description: string; priors?: Record<string, number> }): string {
+  registerProvider(p: { id: string; name: string; kind: "robot" | "human" | "info"; tier: number; price: number; priorSuccess: number; description: string; priors?: Record<string, number>; actions?: Action[] }): string {
     const token = newToken();
     tx(this.db, () => {
       this.ensureAccount(p.id, "provider", p.name);
       this.db.prepare(
-        `INSERT OR REPLACE INTO providers (id, name, kind, tier, price, prior_success, priors, description, token_hash)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(p.id, p.name, p.kind, p.tier, p.price, p.priorSuccess, JSON.stringify(p.priors ?? {}), p.description, sha256(token));
+        `INSERT OR REPLACE INTO providers (id, name, kind, tier, price, prior_success, priors, actions, description, token_hash)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(p.id, p.name, p.kind, p.tier, p.price, p.priorSuccess, JSON.stringify(p.priors ?? {}),
+        JSON.stringify(p.actions ?? []), p.description, sha256(token));
     });
     return token;
   }
@@ -158,8 +182,32 @@ export class Bazaar {
 
   providers(): Provider[] {
     return this.db.prepare(
-      "SELECT id, name, kind, tier, price, prior_success, priors, description, active, reputation FROM providers ORDER BY tier, price",
+      "SELECT id, name, kind, tier, price, prior_success, priors, actions, description, active, reputation FROM providers ORDER BY tier, price",
     ).all() as unknown as Provider[];
+  }
+
+  /** A provider's action ladder; providers without one offer a single "default" action at their base price. */
+  actions(p: Provider): Action[] {
+    const list = JSON.parse(p.actions || "[]") as Action[];
+    if (list.length) return list;
+    return [{ id: "default", name: p.name, price: p.price, prior: p.prior_success, priors: JSON.parse(p.priors || "{}") }];
+  }
+
+  action(providerId: string, actionId?: string): Action {
+    const list = this.actions(this.provider(providerId));
+    const a = actionId ? list.find((x) => x.id === actionId) : list[0];
+    if (!a) throw new BazaarError(404, "no_action", `provider ${providerId} has no action ${actionId}`);
+    return a;
+  }
+
+  /** Camera scene analysis before the task (from the PineaCAM perception step). */
+  setScene(verifierToken: string | undefined, taskId: string, scene: Scene) {
+    const v = this.authVerifier(verifierToken);
+    this.task(taskId);
+    const stored = { ...scene, source: v.id, at: this.now().toISOString() };
+    this.db.prepare("UPDATE tasks SET scene = ? WHERE id = ?").run(JSON.stringify(stored), taskId);
+    this.emit("scene.analyzed", { task_id: taskId, ...stored });
+    return this.task(taskId);
   }
 
   task(id: string): Task {
@@ -204,6 +252,8 @@ export class Bazaar {
     const attempts = this.jobsForTask(taskId).map((j) => ({
       job_id: j.id,
       provider_id: j.provider_id,
+      action: j.action,
+      action_name: this.safeActionName(j.provider_id, j.action),
       state: j.state,
       price: j.price,
       approved_by: j.approved_by,
@@ -212,7 +262,11 @@ export class Bazaar {
       report: j.report ? JSON.parse(j.report) : null,
       evidence: j.evidence ? JSON.parse(j.evidence) : null,
     }));
-    return { task, attempts };
+    return { task: { ...task, scene: task.scene ? JSON.parse(task.scene) : null }, attempts };
+  }
+
+  private safeActionName(providerId: string, actionId: string): string {
+    try { return this.action(providerId, actionId).name; } catch { return actionId; }
   }
 
   // ---------- tasks and recommendations ----------
@@ -228,81 +282,85 @@ export class Bazaar {
     return this.task(id);
   }
 
-  /** Success rate for this provider on this kind of object: prior + history (Laplace-style smoothing). */
-  successRate(providerId: string, objectType: string): { rate: number; attempts: number; successes: number; lastReason: string | null } {
-    const prov = this.provider(providerId);
+  /** Success rate for one provider action on this kind of object: prior + history (Laplace-style smoothing). */
+  successRate(providerId: string, objectType: string, actionId?: string): { rate: number; attempts: number; successes: number; lastReason: string | null } {
+    const act = this.action(providerId, actionId);
     const m = this.db.prepare("SELECT attempts, successes, last_reason FROM memory WHERE object_type = ? AND provider_id = ?")
-      .get(objectType, providerId) as { attempts: number; successes: number; last_reason: string | null } | undefined;
+      .get(objectType, offerKey(providerId, act.id)) as { attempts: number; successes: number; last_reason: string | null } | undefined;
     const attempts = m?.attempts ?? 0;
     const successes = m?.successes ?? 0;
     // The prior counts as one observation, so real history quickly outweighs it.
     const priorWeight = 1;
-    // A provider may declare a different success rate for specific object types (e.g. "soft ball": 0.3).
-    const declared = (JSON.parse(prov.priors || "{}") as Record<string, number>)[objectType];
-    const prior = typeof declared === "number" ? declared : prov.prior_success;
+    const declared = act.priors?.[objectType];
+    const prior = typeof declared === "number" ? declared : act.prior;
     const rate = (successes + prior * priorWeight) / (attempts + priorWeight);
     return { rate, attempts, successes, lastReason: m?.last_reason ?? null };
   }
 
   /**
-   * Rank providers for a task by expected total cost:
-   *   price + (1 - success rate) * cost of the most reliable fallback.
-   * Providers that already failed this task too often, or that do not fit the remaining budget, are listed as skipped with a reason.
+   * Rank every (provider, action) offer for a task by expected total cost:
+   *   price + (1 - success rate) * price of the most reliable fallback offer.
+   * The camera's scene analysis removes straight-path actions when an obstacle is in the way.
+   * Offers that already failed this task, or do not fit the remaining budget, are listed as skipped with a reason.
    */
   recommend(taskId: string) {
     const task = this.task(taskId);
+    const scene = task.scene ? (JSON.parse(task.scene) as Scene) : null;
     const remaining = task.budget - task.committed;
     const provs = this.providers().filter((p) => p.active);
     const jobs = this.jobsForTask(taskId);
     const robotFailures = jobs.filter((j) => j.state === "REFUNDED" && this.provider(j.provider_id).kind === "robot").length;
-    const rates = new Map(provs.map((p) => [p.id, this.successRate(p.id, task.object_type)]));
-    // The fallback is the most reliable provider we are actually allowed to hire.
     const blocked = new Set(this.cfg.policy.blocklist ?? []);
-    const hireable = provs.filter((p) => !blocked.has(p.id));
-    const fallback = hireable.reduce((best, p) => (rates.get(p.id)!.rate > rates.get(best.id)!.rate ? p : best), hireable[0]);
+    const active = jobs.some((j) => ["PENDING_APPROVAL", "LOCKED", "RUNNING", "VERIFYING"].includes(j.state));
 
-    const ranked = provs.map((p) => {
-      const r = rates.get(p.id)!;
-      const expected = p.price + (1 - r.rate) * (p.id === fallback.id ? 0 : fallback.price);
-      const failedHere = jobs.filter((j) => j.provider_id === p.id && j.state === "REFUNDED").length;
+    const offers = provs.flatMap((p) => this.actions(p).map((a) => ({ p, a, r: this.successRate(p.id, task.object_type, a.id) })));
+    const hireable = offers.filter((o) => !blocked.has(o.p.id));
+    const fallback = hireable.reduce((best, o) => (o.r.rate > best.r.rate ? o : best), hireable[0]);
+
+    const ranked = offers.map(({ p, a, r }) => {
+      const isFallback = p.id === fallback.p.id && a.id === fallback.a.id;
+      const expected = a.price + (1 - r.rate) * (isFallback ? 0 : fallback.a.price);
+      const failedHere = jobs.filter((j) => j.provider_id === p.id && j.action === a.id && j.state === "REFUNDED").length;
       let skip: string | null = null;
-      const active = jobs.some((j) => ["PENDING_APPROVAL", "LOCKED", "RUNNING", "VERIFYING"].includes(j.state));
       if (task.status === "done") skip = "task already done";
       else if (active) skip = "a hire for this task is already in progress";
-      else if (this.cfg.policy.blocklist?.includes(p.id)) skip = "blocked by policy";
-      else if (p.price > remaining) skip = `price ${p.price} exceeds remaining budget ${remaining}`;
+      else if (blocked.has(p.id)) skip = "blocked by policy";
+      else if (a.needs_clear_path && scene?.path_clear === false) skip = `camera sees an obstacle on the straight path (${(scene.obstacles ?? []).join(", ") || "obstacle"})`;
+      else if (a.price > remaining) skip = `price ${a.price} exceeds remaining budget ${remaining}`;
+      else if (failedHere >= 1 && p.kind === "robot") skip = "this action already failed on this task";
       else if (failedHere >= 2) skip = "already failed this task twice";
       else if (p.kind === "robot" && robotFailures >= this.cfg.maxRobotFailuresPerTask) skip = "robots failed this task too often; escalate to a human";
       else if (r.attempts >= 3 && r.rate < 0.3) skip = `history: ${r.successes}/${r.attempts} successes on "${task.object_type}"`;
       return {
-        provider_id: p.id, name: p.name, kind: p.kind, tier: p.tier, price: p.price,
+        provider_id: p.id, action: a.id, action_name: a.name, name: p.name, kind: p.kind, tier: p.tier, price: a.price,
         success_rate: Number(r.rate.toFixed(2)), history: { attempts: r.attempts, successes: r.successes, last_reason: r.lastReason },
         expected_cost: Number(expected.toFixed(2)), skip,
       };
-    }).sort((a, b) => (a.skip ? 1 : 0) - (b.skip ? 1 : 0) || a.expected_cost - b.expected_cost || a.price - b.price);
+    }).sort((x, y) => (x.skip ? 1 : 0) - (y.skip ? 1 : 0) || x.expected_cost - y.expected_cost || x.price - y.price);
 
-    return { task_id: taskId, object_type: task.object_type, remaining_budget: remaining, ranked };
+    return { task_id: taskId, object_type: task.object_type, remaining_budget: remaining, scene, ranked };
   }
 
   // ---------- quote -> pay (HTTP 402 two-step) ----------
 
-  quote(taskId: string, providerId: string) {
+  quote(taskId: string, providerId: string, actionId?: string) {
     const task = this.task(taskId);
     const prov = this.provider(providerId);
+    const act = this.action(providerId, actionId);
     if (!prov.active) throw new BazaarError(409, "provider_inactive", `provider ${providerId} is not active`);
     if (task.status !== "open") throw new BazaarError(409, "task_closed", `task ${taskId} is ${task.status}`);
     const id = newId("quote");
     const nonce = newToken();
     const expires = new Date(this.now().getTime() + this.cfg.quoteTtlSeconds * 1000).toISOString();
-    this.db.prepare("INSERT INTO quotes (id, task_id, provider_id, price, nonce, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
-      .run(id, taskId, providerId, prov.price, nonce, expires, this.now().toISOString());
+    this.db.prepare("INSERT INTO quotes (id, task_id, provider_id, action, price, nonce, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(id, taskId, providerId, act.id, act.price, nonce, expires, this.now().toISOString());
     const preview = evaluatePolicy(this.cfg.policy, {
-      providerId, price: prov.price, taskBudget: task.budget, taskCommitted: task.committed,
+      providerId, price: act.price, taskBudget: task.budget, taskCommitted: task.committed,
       todayCommitted: this.todayCommitted(task.payer), approvedByHuman: false,
     });
-    this.emit("quote.issued", { task_id: taskId, quote_id: id, provider_id: providerId, price: prov.price, policy: preview.decision });
+    this.emit("quote.issued", { task_id: taskId, quote_id: id, provider_id: providerId, action: act.id, action_name: act.name, price: act.price, policy: preview.decision });
     return {
-      quote_id: id, task_id: taskId, provider_id: providerId, provider_name: prov.name, price: prov.price,
+      quote_id: id, task_id: taskId, provider_id: providerId, provider_name: prov.name, action: act.id, action_name: act.name, price: act.price,
       unit: "CLAW_CREDIT", payee: providerId, nonce, expires_at: expires,
       escrow: { release_on: "verifier evidence", timeout_s: this.cfg.jobTimeoutSeconds },
       policy_preview: preview,
@@ -356,14 +414,14 @@ export class Bazaar {
       const pending = decision.decision === "needs_approval";
       const deadlineSeconds = pending ? this.cfg.approvalTimeoutSeconds : this.cfg.jobTimeoutSeconds;
       this.db.prepare(
-        `INSERT INTO jobs (id, task_id, provider_id, quote_id, price, state, approved_by, created_at, updated_at, deadline_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO jobs (id, task_id, provider_id, quote_id, action, price, state, approved_by, created_at, updated_at, deadline_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       // Every job starts as PENDING_APPROVAL; allowed hires are locked immediately below.
-      ).run(id, task.id, providerId, q.id, q.price, "PENDING_APPROVAL",
+      ).run(id, task.id, providerId, q.id, q.action, q.price, "PENDING_APPROVAL",
         approvedByHuman ? "human" : null, nowIso, nowIso, new Date(this.now().getTime() + deadlineSeconds * 1000).toISOString());
 
       if (pending) {
-        this.emit("hire.needs_approval", { task_id: task.id, job_id: id, provider_id: providerId, price: q.price, reasons: decision.reasons });
+        this.emit("hire.needs_approval", { task_id: task.id, job_id: id, provider_id: providerId, action: q.action, price: q.price, reasons: decision.reasons });
       } else {
         this.lock(id);
       }
@@ -411,7 +469,7 @@ export class Bazaar {
     this.db.prepare("UPDATE jobs SET deadline_at = ? WHERE id = ?")
       .run(new Date(this.now().getTime() + this.cfg.jobTimeoutSeconds * 1000).toISOString(), jobId);
     this.setState(job, "LOCKED");
-    this.emit("escrow.locked", { task_id: task.id, job_id: jobId, provider_id: job.provider_id, amount: job.price, approved_by: job.approved_by });
+    this.emit("escrow.locked", { task_id: task.id, job_id: jobId, provider_id: job.provider_id, action: job.action, amount: job.price, approved_by: job.approved_by });
   }
 
   private setState(job: Job, next: JobState): void {
@@ -432,7 +490,7 @@ export class Bazaar {
         .get(prov.id) as unknown as Job | undefined;
       if (!job) return null;
       this.setState(job, "RUNNING");
-      this.emit("job.started", { task_id: job.task_id, job_id: job.id, provider_id: prov.id });
+      this.emit("job.started", { task_id: job.task_id, job_id: job.id, provider_id: prov.id, action: job.action, action_name: this.safeActionName(prov.id, job.action) });
       return { job: this.job(job.id), context: this.taskContext(job.task_id) };
     });
   }
@@ -542,7 +600,7 @@ export class Bazaar {
     this.db.prepare(
       `INSERT INTO memory (object_type, provider_id, attempts, successes, last_reason) VALUES (?, ?, 1, ?, ?)
        ON CONFLICT(object_type, provider_id) DO UPDATE SET attempts = attempts + 1, successes = successes + excluded.successes, last_reason = excluded.last_reason`,
-    ).run(task.object_type, job.provider_id, success ? 1 : 0, reason);
+    ).run(task.object_type, offerKey(job.provider_id, job.action), success ? 1 : 0, reason);
   }
 
   // ---------- timeouts ----------

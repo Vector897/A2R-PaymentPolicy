@@ -8,7 +8,7 @@ import { DEFAULT_CONFIG, type BazaarConfig } from "./bazaar.ts";
  * Outside the code folder on purpose: secrets can never be committed by accident,
  * and SQLite is not reliable on a Windows folder mounted into WSL.
  */
-export const DATA_DIR = resolve(process.env.ROBOBAZAAR_DATA ?? join(homedir(), ".robobazaar"));
+export const DATA_DIR = resolve(process.env.A2R_DATA ?? join(homedir(), ".a2r"));
 export const DB_PATH = join(DATA_DIR, "bazaar.db");
 export const SECRETS_PATH = join(DATA_DIR, "secrets.json");
 export const EVIDENCE_DIR = join(DATA_DIR, "evidence");
@@ -33,10 +33,10 @@ export function loadConfig(): BazaarConfig {
     ...DEFAULT_CONFIG,
     policy: {
       ...DEFAULT_CONFIG.policy,
-      autoApproveLimit: n("ROBOBAZAAR_AUTO_APPROVE_LIMIT", DEFAULT_CONFIG.policy.autoApproveLimit),
-      dailyCap: n("ROBOBAZAAR_DAILY_CAP", DEFAULT_CONFIG.policy.dailyCap),
-      blocklist: (process.env.ROBOBAZAAR_BLOCKLIST ?? "provider:shady-arm").split(",").map((s) => s.trim()).filter(Boolean),
+      autoApproveLimit: n("A2R_AUTO_APPROVE_LIMIT", DEFAULT_CONFIG.policy.autoApproveLimit),
+      dailyCap: n("A2R_DAILY_CAP", DEFAULT_CONFIG.policy.dailyCap),
+      blocklist: (process.env.A2R_BLOCKLIST ?? "provider:shady-arm").split(",").map((s) => s.trim()).filter(Boolean),
     },
-    jobTimeoutSeconds: n("ROBOBAZAAR_JOB_TIMEOUT", DEFAULT_CONFIG.jobTimeoutSeconds),
+    jobTimeoutSeconds: n("A2R_JOB_TIMEOUT", DEFAULT_CONFIG.jobTimeoutSeconds),
   };
 }

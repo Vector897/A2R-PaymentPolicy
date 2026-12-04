@@ -144,3 +144,6 @@ ul.ledger { list-style: none; padding: 0; margin: 0; display: flex; flex-directi
   position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg);
   padding: 10px 16px; border-radius: 8px; font-size: 13px; max-width: 80vw;
 }
+
+.ghost-link { color: var(--muted); font-size: 13px; text-decoration: none; padding: 8px 10px; }
+.ghost-link:hover { color: var(--accent); }

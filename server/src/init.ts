@@ -1,6 +1,6 @@
 /**
  * Create a fresh demo database: one payer (your OpenClaw agent), the demo providers and verifiers.
- * Writes ~/.robobazaar/secrets.json (or $ROBOBAZAAR_DATA) with the tokens and the payer's private key.
+ * Writes ~/.a2r/secrets.json (or $A2R_DATA) with the tokens and the payer's private key.
  * That file lives outside the code folder; never commit it or paste it anywhere.
  *
  *   node src/init.ts            # refuses to overwrite an existing database
@@ -28,11 +28,17 @@ const providers: Record<string, string> = {};
 providers["provider:arm-cheap"] = bz.registerProvider({
   id: "provider:arm-cheap", name: "Cheap robot arm", kind: "robot", tier: 1, price: 1, priorSuccess: 0.85,
   description: "Open-source desktop arm. Good at cubes and blocks; struggles with soft, slippery or round objects.",
-  priors: { "soft ball": 0.3, ball: 0.4, egg: 0.2, crawfish: 0.6 },
+  actions: [
+    { id: "simple-grasp", name: "Simple grasp (straight path)", price: 1, prior: 0.85,
+      priors: { "soft ball": 0.4, ball: 0.45, egg: 0.2, crawfish: 0.45 }, needs_clear_path: true },
+    { id: "careful-grasp", name: "Careful grasp (slow approach, soft grip, path around obstacles)", price: 2, prior: 0.9,
+      priors: { "soft ball": 0.6, ball: 0.65, egg: 0.5, crawfish: 0.75 } },
+  ],
 });
 providers["provider:human-expert"] = bz.registerProvider({
   id: "provider:human-expert", name: "Human operator (leader-arm teleoperation)", kind: "human", tier: 4, price: 4, priorSuccess: 0.95,
   description: "A person who takes over the same robot arm through a leader arm. Sees what the robot tried before taking over. May decline a job.",
+  actions: [{ id: "teleop", name: "Leader-arm teleoperation by a person", price: 4, prior: 0.95 }],
 });
 providers["provider:shady-arm"] = bz.registerProvider({
   id: "provider:shady-arm", name: "Discount arm", kind: "robot", tier: 1, price: 1, priorSuccess: 0.99,

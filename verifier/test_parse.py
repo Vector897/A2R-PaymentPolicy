@@ -1,6 +1,6 @@
 import unittest
 
-from pineacam_verifier import parse_verdict
+from pineacam_verifier import parse_scene, parse_verdict
 
 
 class ParseVerdictTest(unittest.TestCase):
@@ -21,6 +21,17 @@ class ParseVerdictTest(unittest.TestCase):
     def test_missing_json_raises(self):
         with self.assertRaises(ValueError):
             parse_verdict("I think it is done.")
+
+
+class ParseSceneTest(unittest.TestCase):
+    def test_obstacle_means_path_not_clear(self):
+        s = parse_scene('{"object_type": "Soft Ball", "objects": ["ball", "box", "cup"], "obstacles": ["cup"], "notes": "gentle grip"}')
+        self.assertEqual(s["object_type"], "soft ball")
+        self.assertFalse(s["path_clear"])
+
+    def test_explicit_clear_path(self):
+        s = parse_scene('```json\n{"object_type": "cube", "obstacles": [], "path_clear": "true", "notes": ""}\n```')
+        self.assertTrue(s["path_clear"])
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-// RoboBazaar dashboard. Plain JS, no build step. All text from the server is escaped before rendering
+// A2R-PaymentPolicy dashboard. Plain JS, no build step. All text from the server is escaped before rendering
 // (provider descriptions are untrusted: the demo includes one that tries prompt injection).
 "use strict";
 
@@ -63,10 +63,10 @@ async function renderReco() {
   const r = await api("GET", `/tasks/${state.taskId}/recommend`);
   $("reco").innerHTML = r.ranked.map((p, i) => `
     <li class="${p.skip ? "skipped" : i === 0 ? "top" : ""}">
-      <span class="name">${esc(p.name)}</span>
+      <span class="name">${esc(p.name)} · ${esc(p.action_name || p.action)}</span>
       <span class="exp">期望 <b>${p.expected_cost}</b> · 报价 ${p.price}</span>
       <span class="meta">成功率 ${(p.success_rate * 100).toFixed(0)}% · 历史 ${p.history.successes}/${p.history.attempts}${p.history.last_reason ? " · 上次：" + esc(p.history.last_reason) : ""}</span>
-      ${p.skip ? `<span class="skip">跳过：${esc(p.skip)}</span>` : `<span class="meta"><button class="small" data-hire="${esc(p.provider_id)}">手动雇佣</button></span>`}
+      ${p.skip ? `<span class="skip">跳过：${esc(p.skip)}</span>` : `<span class="meta"><button class="small" data-hire="${esc(p.provider_id)}" data-action="${esc(p.action)}">手动雇佣</button></span>`}
     </li>`).join("");
   return r;
 }
@@ -113,7 +113,7 @@ async function renderTask() {
     const cls = stepClasses(a);
     const ev = a.evidence;
     return `<div class="attempt">
-      <div class="attempt-head"><span>第 ${idx + 1} 次 · <b>${esc(providerName(a.provider_id))}</b> · ${a.price} 积分</span><span>${esc(STATE_LABEL[a.state] ?? a.state)}</span></div>
+      <div class="attempt-head"><span>第 ${idx + 1} 次 · <b>${esc(providerName(a.provider_id))}</b> · ${esc(a.action_name || "")} · ${a.price} 积分</span><span>${esc(STATE_LABEL[a.state] ?? a.state)}</span></div>
       <div class="pipeline">${STEPS.map(([, label, sub], i) => `<div class="step ${cls[i]}">${label}<small>${sub}</small></div>`).join("")}</div>
       ${a.report ? `<div class="evidence">服务方自报：${esc(a.report.status)} · ${esc(a.report.note)}（不作为放款依据）</div>` : ""}
       ${ev ? `<div class="evidence">${ev.image_ref ? `<img src="${esc(ev.image_ref)}" alt="证据">` : ""}<span>验证：<b>${ev.done ? "完成" : "未完成"}</b> · 置信度 ${Math.round(ev.confidence * 100)}% · ${esc(ev.reason)}</span></div>` : ""}
@@ -264,8 +264,8 @@ async function runAgent() {
       const reco = await renderReco();
       const pick = reco.ranked.find((p) => !p.skip);
       if (!pick) { toast("没有可雇佣的服务方：预算不足或都已失败，Agent 停下来向你报告"); break; }
-      toast(`Agent 选择 ${pick.name}（期望花费 ${pick.expected_cost}）`);
-      const hired = await api("POST", "/demo/hire", { task_id: state.taskId, provider_id: pick.provider_id });
+      toast(`Agent 选择 ${pick.name} · ${pick.action_name}（期望花费 ${pick.expected_cost}）`);
+      const hired = await api("POST", "/demo/hire", { task_id: state.taskId, provider_id: pick.provider_id, action: pick.action });
       if (hired.job.state === "PENDING_APPROVAL") toast("超过自动付款上限，等你在右侧批准");
       const final = await waitForFinal(hired.job.id);
       if (final.state === "RELEASED") { toast("验证通过，已放款，任务完成"); break; }
@@ -289,7 +289,7 @@ document.addEventListener("click", async (ev) => {
     if (el.dataset.approve) { await api("POST", `/demo/approve/${el.dataset.approve}`); toast("已批准，积分进入托管"); }
     else if (el.dataset.reject) { await api("POST", `/jobs/${el.dataset.reject}/reject`); }
     else if (el.dataset.hire) {
-      const r = await api("POST", "/demo/hire", { task_id: state.taskId, provider_id: el.dataset.hire });
+      const r = await api("POST", "/demo/hire", { task_id: state.taskId, provider_id: el.dataset.hire, action: el.dataset.action });
       if (r?.job?.state === "PENDING_APPROVAL") toast("超过自动付款上限，等你批准");
     }
     else if (el.id === "btn-claim") { humanClaim = await api("POST", "/demo/human/claim"); }

@@ -1,6 +1,6 @@
 import { createHash, createPublicKey, generateKeyPairSync, randomBytes, sign, verify } from "node:crypto";
 
-export const PROTOCOL = "robobazaar-v1";
+export const PROTOCOL = "a2r-payment-policy-v1";
 
 export function newId(prefix: string): string {
   return `${prefix}_${randomBytes(8).toString("hex")}`;

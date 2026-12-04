@@ -1,6 +1,9 @@
-# RoboBazaar
+# A2R-PaymentPolicy
 
-Let your OpenClaw hire robots for physical tasks. The agent sends the cheapest capable robot first; if the robot fails, the job goes to a human together with the full record of what the robot tried. Credits stay in escrow until an independent verifier (a camera plus a vision model) provides evidence that the job is done. Every failure is remembered, so the next hire is routed better and costs less.
+Let your OpenClaw hire robots for physical tasks. Before anything is paid, a camera (PineaCAM + MiniCPM-V) looks at the scene.
+The agent then sends the best-value action first — a simple grasp, then a careful grasp that goes around obstacles, and finally a
+person teleoperating the same arm with a leader arm. Credits stay in escrow and are released only when the camera confirms the job
+is done; failed attempts are refunded and remembered, so the next hire is routed better and costs less.
 
 Built for Claw Hack Shenzhen (December 4–5, 2026).
 
@@ -10,45 +13,69 @@ Built for Claw Hack Shenzhen (December 4–5, 2026).
 
 | Part | State |
 |---|---|
-| `server/` escrow, ledger, policy, failure memory, HTTP API, demo mode | working, 17 tests passing |
-| `dashboard/` workflow, price list, approvals, human takeover desk, ledger | working (tested end to end in the browser) |
-| `verifier/pineacam_verifier.py` PineaCAM + MiniCPM-V | written, parser tests passing; not yet run on the board |
+| `server/` escrow, ledger, policy, action ladder, scene analysis, failure memory, HTTP API, demo mode | working, 18 tests passing |
+| `dashboard/index.html` animated workflow (story mode + live mode, Chinese/English) | working, tested in the browser |
+| `dashboard/console.html` operator console (tasks, approvals, human takeover desk, ledger) | working, tested in the browser |
+| `verifier/pineacam_verifier.py` scene analysis + verification with MiniCPM-V | written, parser tests passing; MAP API reachable; not yet run on the board |
 | `providers/rebot_adapter.py` Seeed reBot Arm B601 | written; not yet run against a real arm |
 | `plugin/` OpenClaw plugin | in progress |
 
 ## How it works
 
-1. The agent creates a task with a budget and asks for recommendations. Providers are ranked by expected cost: `price + (1 - success rate) × fallback price`, where the success rate comes from past attempts on the same kind of object.
-2. Hiring is an HTTP 402 two-step: the first request returns a quote; the second carries a payment authorization signed with the payer's Ed25519 key.
-3. Policy runs in code: task budget, daily cap, blocklist, and an auto-approve limit. Anything above the limit waits for a human.
-4. Credits move from the payer to escrow. The provider claims the job and receives the history of earlier attempts on the task.
-5. A provider's own "done" report is never enough. Only verifier evidence releases or refunds the escrow; low-confidence evidence waits for a human check. Timeouts refund automatically.
-6. Every transfer is appended to a hash-chained ledger; `/ledger/verify` recomputes all hashes and balances.
+1. **Look first.** The camera describes the scene for a new task: target object, obstacles, whether the straight path is clear.
+2. **Rank offers by expected cost.** Every (provider, action) pair is scored as `price + (1 − success rate) × human price`.
+   Success rates combine what the provider declares per object type with past attempts. Straight-path actions are skipped when the camera sees an obstacle.
+3. **Quote and pay in two steps (HTTP 402).** The first request returns a quote; the second carries a payment authorization signed with the payer's Ed25519 key.
+4. **Policy in code.** Task budget, daily cap, blocklist and an auto-approve limit. Anything above the limit waits for a human (the OpenClaw plugin approval button).
+5. **Escrow.** Credits move from the payer to escrow. The provider claims the job together with the full record of earlier attempts on the task.
+6. **Evidence, not claims.** A provider's own "done" is never enough. Only verifier evidence releases or refunds; low-confidence evidence waits for a human check; timeouts refund automatically.
+7. **Escalate and remember.** A failed action is not retried on the same task; the next-best offer is tried, ending with the human. Results are remembered per object type.
+8. **Tamper-evident ledger.** Every transfer carries the previous entry's hash; `/ledger/verify` recomputes all hashes and balances.
 
-## Run the server
+## Run it (backend + frontend)
 
-Requires Node.js 24 or newer (it runs the TypeScript sources directly). No dependencies to install.
+Requires Node.js 24 or newer (it runs the TypeScript sources directly). Nothing to install.
 
 ```bash
 cd server
-node src/init.ts --reset   # demo payer, providers and verifiers; writes ~/.robobazaar/secrets.json
-node src/main.ts           # http://127.0.0.1:8787
-node --test "test/**/*.test.ts"
+node src/init.ts --reset   # first time, or to start over: demo payer, providers, verifiers -> ~/.a2r/secrets.json
+node src/main.ts           # serves the API and the frontend on http://127.0.0.1:8787
 ```
 
-Open http://127.0.0.1:8787 for the dashboard. Demo mode (on by default) adds a simulated arm, a simulated verifier
-that reads the simulator's ground truth, and a human takeover desk, so the whole flow runs on one computer:
+Then open in a browser on the same computer:
 
-1. Publish a task (e.g. a soft ball, budget 6) and press "let the agent run".
-2. The cheap arm is tried first (expected cost 3.8 < 4), claims "done", the verifier says the ball is still outside the box: refund.
-3. The agent escalates to the human operator (4 credits, above the auto-approve limit): approve it.
-4. On the takeover desk the operator sees the arm's failed attempt and photo, teleoperates the arm with the leader arm, and reports done. Verified: release.
-5. Run the same object again: failure memory sends it straight to the human.
+| Page | URL | What it is |
+|---|---|---|
+| Animated demo | http://localhost:8787/ | The workflow as a flowchart: credits move as coins between wallet, escrow and executors; arm and camera animate |
+| Operator console | http://localhost:8787/console.html | Tasks, recommendations, approvals, human takeover desk, ledger |
 
-Demo settings: `DEMO=0` turns demo mode off; `DEMO_SIM_ARM=0` when a real arm adapter is connected; `DEMO_SIM_VERIFIER=0` when the
-PineaCAM verifier runs; `DEMO_RANDOM=1` draws arm outcomes from the success rate instead of the fixed rehearsal rule.
+The animated demo has two modes (switch at the top right, together with 中文 / EN):
 
-Settings (environment variables): `PORT`, `HOST`, `ROBOBAZAAR_DATA`, `ROBOBAZAAR_AUTO_APPROVE_LIMIT`, `ROBOBAZAAR_DAILY_CAP`, `ROBOBAZAAR_BLOCKLIST`, `ROBOBAZAAR_JOB_TIMEOUT`.
+- **Story** — a scripted run that needs no hardware and no server state. Use it as the fallback on stage.
+  Scenarios: *soft ball* (simple grasp fails → careful grasp fails → you approve the human → paid) and *crawfish + obstacle*
+  (the camera sees a cup, the straight-path grasp is ruled out, the careful grasp succeeds first time). Play, step, restart, speed 0.7–2×.
+- **Live** — the same animations driven by the server's real event stream. Choose an object (and whether there is an obstacle),
+  press *Start live run*; approve the human in the popup; press *Human done* after teleoperating.
+
+In WSL (this project's setup): `wsl -d OpenClawHack`, then `cd ~/code/server && node src/main.ts`; open http://localhost:8787 in the Windows browser.
+
+Demo settings: `DEMO=0` turns demo mode off; `DEMO_SIM_ARM=0` when the real arm adapter is connected; `DEMO_SIM_VERIFIER=0` when the
+PineaCAM verifier runs; `DEMO_RANDOM=1` draws simulated outcomes from the success rate instead of the fixed rehearsal rule; `DEMO_ARM_MS` sets how long a simulated attempt takes.
+
+Other settings: `PORT`, `HOST`, `A2R_DATA`, `A2R_AUTO_APPROVE_LIMIT`, `A2R_DAILY_CAP`, `A2R_BLOCKLIST`, `A2R_JOB_TIMEOUT`.
+
+Tests: `node --test "test/**/*.test.ts"` in `server/`, `python3 -m unittest test_parse` in `verifier/`.
+
+## Camera and arm (real hardware)
+
+```bash
+# keep the MAP key out of the repo: ~/.a2r/modelbest.env contains MODELBEST_API_KEY=...
+set -a; . ~/.a2r/modelbest.env; set +a
+export BAZAAR_URL=http://127.0.0.1:8787 VERIFIER_TOKEN=<verifier:pineacam token from ~/.a2r/secrets.json>
+python3 verifier/pineacam_verifier.py --source photo.jpg --scene "put the soft ball into the box"   # one-off scene check
+python3 verifier/pineacam_verifier.py --source maix --scene-loop                                     # on the board: scene + verification
+python3 providers/rebot_adapter.py --check                                                            # next to rebot-arm-service
+```
 
 ## API
 
@@ -59,7 +86,8 @@ Settings (environment variables): `PORT`, `HOST`, `ROBOBAZAAR_DATA`, `ROBOBAZAAR
 | POST | `/tasks` | operator | create a task (`payer`, `description`, `object_type`, `budget`) |
 | GET | `/tasks/:id` | anyone | task plus every attempt with reports and evidence |
 | GET | `/tasks/:id/recommend` | anyone | providers ranked by expected cost, with skip reasons |
-| POST | `/providers/:id/jobs` | payer | without `X-PAYMENT`: 402 + quote; with it: 201 locked or 202 waiting for approval |
+| POST | `/providers/:id/jobs` | payer | body `task_id`, optional `action`; without `X-PAYMENT`: 402 + quote; with it: 201 locked or 202 waiting for approval |
+| POST | `/tasks/:id/scene` | verifier | camera scene analysis (`objects`, `obstacles`, `path_clear`, `notes`) |
 | POST | `/jobs/:id/approve` | operator or payer signature | approve a waiting job |
 | POST | `/jobs/:id/reject` | operator | reject a waiting job |
 | GET | `/jobs/next` | provider | claim the next locked job, with task context |
