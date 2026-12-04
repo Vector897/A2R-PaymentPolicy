@@ -426,6 +426,18 @@ export class Bazaar {
 
   // ---------- verifier side ----------
 
+  /** Jobs a verifier should look at: running or waiting for verification, with the task text. */
+  awaitingEvidence(verifierToken: string | undefined) {
+    this.authVerifier(verifierToken);
+    const rows = this.db.prepare(
+      `SELECT j.id AS job_id, j.state, j.provider_id, j.report, j.updated_at, t.id AS task_id, t.description, t.object_type
+       FROM jobs j JOIN tasks t ON t.id = j.task_id
+       WHERE j.state IN ('RUNNING', 'VERIFYING') AND j.evidence IS NULL
+       ORDER BY j.updated_at`,
+    ).all() as any[];
+    return rows.map((r) => ({ ...r, report: r.report ? JSON.parse(r.report) : null }));
+  }
+
   /**
    * Evidence from an independent verifier. This is the only thing that can release funds.
    * Low confidence leaves the job in VERIFYING with needs_check = 1 for a human to resolve.

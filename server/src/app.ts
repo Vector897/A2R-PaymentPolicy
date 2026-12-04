@@ -102,6 +102,7 @@ export function createApp(opts: AppOptions): Server {
       if (!claim) { res.writeHead(204); res.end(); return undefined; }
       return claim;
     }),
+    route("GET", "/jobs/awaiting-evidence", (req) => ({ jobs: bz.awaitingEvidence(bearer(req)) })),
     route("GET", "/jobs/:id", (_q, _s, p) => bz.job(p.id)),
     route("POST", "/jobs/:id/approve", async (req, _s, p) => {
       const b = await readJson(req);

@@ -39,6 +39,10 @@ test("HTTP: 402 quote, pay, approval, claim with context, evidence, ledger verif
     const job1 = (await r1.json()).job;
     assert.equal((await call("GET", "/jobs/next", undefined, { authorization: `Bearer ${arm}` })).status, 200);
     await call("POST", `/jobs/${job1.id}/report`, { status: "done", note: "gripper closed" }, { authorization: `Bearer ${arm}` });
+    const waiting = await (await call("GET", "/jobs/awaiting-evidence", undefined, { authorization: `Bearer ${cam}` })).json();
+    assert.deepEqual(waiting.jobs.map((j: any) => j.job_id), [job1.id]);
+    assert.equal(waiting.jobs[0].description, "soft ball into the box");
+    assert.equal((await call("GET", "/jobs/awaiting-evidence")).status, 401);
     const ev1 = await call("POST", `/jobs/${job1.id}/evidence`, { done: false, confidence: 0.9, reason: "ball is still on the table" }, { authorization: `Bearer ${cam}` });
     assert.equal((await ev1.json()).state, "REFUNDED");
 
