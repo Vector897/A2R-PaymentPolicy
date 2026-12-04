@@ -4,6 +4,8 @@
 
 ![Animated workflow: the agent escalates from a simple grasp to a careful grasp to a human, paying only on camera evidence](docs/demo.gif)
 
+![Architecture: OpenClaw agent and plugin, A2R server (quote, policy, best-value ladder, escrow, ledger), independent PineaCAM verifier, interchangeable providers, optional arm bridge](docs/architecture.svg)
+
 ## Why
 
 Soon most people will have several robots, the way they already run several AI agents: a desk arm, a home robot,

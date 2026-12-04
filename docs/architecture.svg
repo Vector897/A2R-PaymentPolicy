@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="600" viewBox="0 0 960 600" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+  <title>A2R-PaymentPolicy architecture</title>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M2 1L8 5L2 9" fill="none" stroke="#5F5E5A" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="ac" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M2 1L8 5L2 9" fill="none" stroke="#D85A30" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+  <rect width="960" height="600" rx="14" fill="#FFFFFF"/>
+
+  <!-- row 1: agent and owner -->
+  <g>
+    <rect x="40" y="36" width="250" height="64" rx="8" fill="#EEEDFE" stroke="#534AB7"/>
+    <text x="165" y="62" text-anchor="middle" font-size="16" font-weight="600" fill="#3C3489">OpenClaw agent</text>
+    <text x="165" y="84" text-anchor="middle" font-size="13" fill="#534AB7">A2R plugin · 6 tools · DeepSeek</text>
+  </g>
+  <g>
+    <rect x="670" y="36" width="250" height="64" rx="8" fill="#EEEDFE" stroke="#534AB7"/>
+    <text x="795" y="62" text-anchor="middle" font-size="16" font-weight="600" fill="#3C3489">Owner (you)</text>
+    <text x="795" y="84" text-anchor="middle" font-size="13" fill="#534AB7">approves hires above the limit</text>
+  </g>
+  <line x1="292" y1="68" x2="666" y2="68" stroke="#5F5E5A" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#a)"/>
+  <text x="479" y="58" text-anchor="middle" font-size="12" fill="#5F5E5A">OpenClaw approval prompt (the model cannot approve)</text>
+
+  <!-- row 2: A2R server -->
+  <line x1="165" y1="102" x2="165" y2="138" stroke="#5F5E5A" stroke-width="1.4" marker-end="url(#a)"/>
+  <rect x="40" y="142" width="880" height="96" rx="10" fill="#E1F5EE" stroke="#0F6E56"/>
+  <text x="60" y="168" font-size="16" font-weight="600" fill="#085041">A2R server · policy and settlement (all rules enforced in code)</text>
+  <g font-size="13" fill="#085041">
+    <rect x="60" y="182" width="190" height="40" rx="6" fill="#FFFFFF" stroke="#1D9E75"/>
+    <text x="155" y="207" text-anchor="middle">HTTP 402 quote · signed pay</text>
+    <rect x="266" y="182" width="190" height="40" rx="6" fill="#FFFFFF" stroke="#1D9E75"/>
+    <text x="361" y="207" text-anchor="middle">Budget · limit · blocklist</text>
+    <rect x="472" y="182" width="210" height="40" rx="6" fill="#FFFFFF" stroke="#1D9E75"/>
+    <text x="577" y="207" text-anchor="middle">Best-value ladder + failure memory</text>
+    <rect x="698" y="182" width="202" height="40" rx="6" fill="#FFFFFF" stroke="#1D9E75"/>
+    <text x="799" y="207" text-anchor="middle">Escrow · hash-chained ledger</text>
+  </g>
+
+  <!-- row 3: verifier (left) and providers (right) -->
+  <line x1="165" y1="300" x2="165" y2="242" stroke="#5F5E5A" stroke-width="1.4" marker-end="url(#a)"/>
+  <text x="175" y="276" font-size="12" fill="#5F5E5A">evidence: done / not done</text>
+  <rect x="40" y="304" width="250" height="150" rx="10" fill="#FAEEDA" stroke="#854F0B"/>
+  <text x="165" y="332" text-anchor="middle" font-size="16" font-weight="600" fill="#633806">Independent verifier</text>
+  <text x="165" y="356" text-anchor="middle" font-size="13" fill="#854F0B">PineaCAM photo +</text>
+  <text x="165" y="376" text-anchor="middle" font-size="13" fill="#854F0B">MiniCPM-V (OpenBMB)</text>
+  <text x="165" y="404" text-anchor="middle" font-size="13" fill="#854F0B">looks at the scene before hiring,</text>
+  <text x="165" y="424" text-anchor="middle" font-size="13" fill="#854F0B">judges the result after;</text>
+  <text x="165" y="444" text-anchor="middle" font-size="13" fill="#854F0B">only its evidence releases credits</text>
+
+  <line x1="560" y1="242" x2="560" y2="300" stroke="#5F5E5A" stroke-width="1.4" marker-end="url(#a)"/>
+  <text x="570" y="276" font-size="12" fill="#5F5E5A">paid job (credits locked in escrow)</text>
+  <rect x="330" y="304" width="590" height="150" rx="10" fill="#F1EFE8" stroke="#5F5E5A" stroke-dasharray="6 4"/>
+  <text x="350" y="330" font-size="16" font-weight="600" fill="#2C2C2A">Providers · any robot or person that speaks the job API</text>
+  <g>
+    <rect x="350" y="346" width="176" height="92" rx="8" fill="#FFFFFF" stroke="#888780"/>
+    <text x="438" y="372" text-anchor="middle" font-size="14" font-weight="600" fill="#2C2C2A">① Simple grasp</text>
+    <text x="438" y="394" text-anchor="middle" font-size="13" fill="#5F5E5A">1 credit</text>
+    <text x="438" y="420" text-anchor="middle" font-size="12" fill="#5F5E5A">robot arm (real or simulated)</text>
+  </g>
+  <g>
+    <rect x="538" y="346" width="176" height="92" rx="8" fill="#FFFFFF" stroke="#888780"/>
+    <text x="626" y="372" text-anchor="middle" font-size="14" font-weight="600" fill="#2C2C2A">② Careful grasp</text>
+    <text x="626" y="394" text-anchor="middle" font-size="13" fill="#5F5E5A">2 credits</text>
+    <text x="626" y="420" text-anchor="middle" font-size="12" fill="#5F5E5A">slow, goes around obstacles</text>
+  </g>
+  <g>
+    <rect x="726" y="346" width="176" height="92" rx="8" fill="#FFFFFF" stroke="#888780"/>
+    <text x="814" y="372" text-anchor="middle" font-size="14" font-weight="600" fill="#2C2C2A">③ Human</text>
+    <text x="814" y="394" text-anchor="middle" font-size="13" fill="#5F5E5A">4 credits · needs approval</text>
+    <text x="814" y="420" text-anchor="middle" font-size="12" fill="#5F5E5A">teleoperation or by hand</text>
+  </g>
+
+  <!-- row 4: optional hardware link -->
+  <line x1="438" y1="458" x2="438" y2="494" stroke="#D85A30" stroke-width="1.4" marker-end="url(#ac)"/>
+  <rect x="330" y="498" width="590" height="72" rx="10" fill="#FAECE7" stroke="#993C1D"/>
+  <text x="350" y="524" font-size="15" font-weight="600" fill="#712B13">Optional: arm on another computer (bridge/armlink.py)</text>
+  <text x="350" y="548" font-size="13" fill="#993C1D">adapter → armlink server ⇐ WebSocket ⇐ armlink client (arm PC dials out) → LeRobot</text>
+
+  <rect x="40" y="498" width="250" height="72" rx="10" fill="#FFFFFF" stroke="#B4B2A9"/>
+  <text x="60" y="524" font-size="13" fill="#444441">Demo credits only, no real money.</text>
+  <text x="60" y="546" font-size="13" fill="#444441">Failed attempts are refunded.</text>
+</svg>
