@@ -1,0 +1,20 @@
+{
+  "name": "openclaw-a2r-payment-policy",
+  "version": "0.1.0",
+  "description": "OpenClaw plugin: hire robots (and, as a last resort, people) for physical tasks with escrow, camera-verified payment and human approval above a spending limit.",
+  "type": "module",
+  "license": "MIT",
+  "dependencies": {
+    "typebox": "1.4.3"
+  },
+  "peerDependencies": {
+    "openclaw": ">=2026.12.1"
+  },
+  "openclaw": {
+    "extensions": ["./index.ts"],
+    "compat": {
+      "pluginApi": ">=2026.12.1",
+      "minGatewayVersion": "2026.12.1"
+    }
+  }
+}

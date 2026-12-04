@@ -79,6 +79,7 @@ export function createApp(opts: AppOptions): Server {
 
     // Discovery
     route("GET", "/providers", () => ({ providers: bz.providers() })),
+    route("GET", "/policy", () => ({ policy: bz.cfg.policy, evidence_confidence: bz.cfg.evidenceConfidence })),
 
     // Tasks (created by the payer's agent through the plugin; operator token protects them)
     route("POST", "/tasks", async (req) => {
