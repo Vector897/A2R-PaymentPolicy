@@ -28,10 +28,11 @@ const providers: Record<string, string> = {};
 providers["provider:arm-cheap"] = bz.registerProvider({
   id: "provider:arm-cheap", name: "Cheap robot arm", kind: "robot", tier: 1, price: 1, priorSuccess: 0.85,
   description: "Open-source desktop arm. Good at cubes and blocks; struggles with soft, slippery or round objects.",
+  priors: { "soft ball": 0.3, ball: 0.4, egg: 0.2, crawfish: 0.6 },
 });
 providers["provider:human-expert"] = bz.registerProvider({
-  id: "provider:human-expert", name: "Human expert (on site)", kind: "human", tier: 4, price: 4, priorSuccess: 0.95,
-  description: "A person at the venue. Sees what the robot tried before taking over. May decline a job.",
+  id: "provider:human-expert", name: "Human operator (leader-arm teleoperation)", kind: "human", tier: 4, price: 4, priorSuccess: 0.95,
+  description: "A person who takes over the same robot arm through a leader arm. Sees what the robot tried before taking over. May decline a job.",
 });
 providers["provider:shady-arm"] = bz.registerProvider({
   id: "provider:shady-arm", name: "Discount arm", kind: "robot", tier: 1, price: 1, priorSuccess: 0.99,

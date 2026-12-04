@@ -211,3 +211,28 @@ test("human picking up a task sees the failed robot attempt and its evidence", (
   assert.equal(prior.evidence.image_ref, "fail.jpg");
   assert.equal(prior.report.note, "grip closed");
 });
+
+test("declared per-object prior: one verified failure on a soft ball sends the next attempt to the human", () => {
+  const db = openDb(":memory:");
+  const bz = new Bazaar(db, { ...DEFAULT_CONFIG, policy: { ...DEFAULT_CONFIG.policy, blocklist: ["provider:shady"] } });
+  const keys = generatePayerKeys();
+  bz.registerPayer(PAYER, keys.publicKeyPem, 20);
+  const arm = bz.registerProvider({ id: "provider:arm", name: "arm", kind: "robot", tier: 1, price: 1, priorSuccess: 0.85, description: "", priors: { "soft ball": 0.3 } });
+  bz.registerProvider({ id: "provider:human", name: "human", kind: "human", tier: 4, price: 4, priorSuccess: 0.95, description: "" });
+  bz.registerProvider({ id: "provider:shady", name: "shady", kind: "robot", tier: 1, price: 1, priorSuccess: 0.99, description: "" });
+  const cam = bz.registerVerifier("verifier:cam", "cam");
+
+  const task = bz.createTask({ payer: PAYER, description: "ball", objectType: "soft ball", budget: 6 });
+  const first = bz.recommend(task.id);
+  assert.equal(first.ranked[0].provider_id, "provider:arm", "cheap arm is worth one try: 1 + 0.7 x 4 = 3.8 < 4");
+  assert.equal(first.ranked[0].expected_cost, 3.8, "fallback must be the human, not the blocked provider");
+
+  const q = bz.quote(task.id, "provider:arm");
+  const sig = signMessage(keys.privateKeyPem, paymentMessage({ quoteId: q.quote_id, nonce: q.nonce, amount: q.price, payer: PAYER }));
+  const job = bz.pay("provider:arm", encodeAuthorization({ quote_id: q.quote_id, nonce: q.nonce, amount: q.price, payer: PAYER, sig })).job;
+  bz.claimNext(arm);
+  bz.submitEvidence(cam, job.id, { done: false, confidence: 0.9, reason: "ball slipped" });
+
+  const second = bz.recommend(task.id);
+  assert.equal(second.ranked[0].provider_id, "provider:human");
+});

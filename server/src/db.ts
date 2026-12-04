@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS providers (
   tier         INTEGER NOT NULL,
   price        INTEGER NOT NULL CHECK (price > 0),
   prior_success REAL NOT NULL,         -- success rate assumed before any history
+  priors       TEXT NOT NULL DEFAULT '{}', -- provider-declared success rate per object type (JSON)
   description  TEXT NOT NULL,
   token_hash   TEXT NOT NULL,
   active       INTEGER NOT NULL DEFAULT 1,

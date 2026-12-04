@@ -63,7 +63,7 @@ export interface Task {
 }
 export interface Provider {
   id: string; name: string; kind: string; tier: number; price: number; prior_success: number;
-  description: string; active: number; reputation: number;
+  priors: string; description: string; active: number; reputation: number;
 }
 
 export class Bazaar {
@@ -117,14 +117,14 @@ export class Bazaar {
   }
 
   /** Returns the provider's bearer token (only shown once). */
-  registerProvider(p: { id: string; name: string; kind: "robot" | "human" | "info"; tier: number; price: number; priorSuccess: number; description: string }): string {
+  registerProvider(p: { id: string; name: string; kind: "robot" | "human" | "info"; tier: number; price: number; priorSuccess: number; description: string; priors?: Record<string, number> }): string {
     const token = newToken();
     tx(this.db, () => {
       this.ensureAccount(p.id, "provider", p.name);
       this.db.prepare(
-        `INSERT OR REPLACE INTO providers (id, name, kind, tier, price, prior_success, description, token_hash)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(p.id, p.name, p.kind, p.tier, p.price, p.priorSuccess, p.description, sha256(token));
+        `INSERT OR REPLACE INTO providers (id, name, kind, tier, price, prior_success, priors, description, token_hash)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(p.id, p.name, p.kind, p.tier, p.price, p.priorSuccess, JSON.stringify(p.priors ?? {}), p.description, sha256(token));
     });
     return token;
   }
@@ -158,7 +158,7 @@ export class Bazaar {
 
   providers(): Provider[] {
     return this.db.prepare(
-      "SELECT id, name, kind, tier, price, prior_success, description, active, reputation FROM providers ORDER BY tier, price",
+      "SELECT id, name, kind, tier, price, prior_success, priors, description, active, reputation FROM providers ORDER BY tier, price",
     ).all() as unknown as Provider[];
   }
 
@@ -174,6 +174,26 @@ export class Bazaar {
     return j as unknown as Job;
   }
 
+  jobsByState(state: string): Job[] {
+    return this.db.prepare("SELECT * FROM jobs WHERE state = ? ORDER BY created_at").all(state) as unknown as Job[];
+  }
+
+  tasks(limit = 20): Task[] {
+    return this.db.prepare("SELECT * FROM tasks ORDER BY created_at DESC, rowid DESC LIMIT ?").all(limit) as unknown as Task[];
+  }
+
+  /** Wipe all activity and give the payer fresh credits. Registrations and tokens are kept. Demo rehearsal only. */
+  resetActivity(payerCredits: number): void {
+    tx(this.db, () => {
+      for (const t of ["jobs", "quotes", "tasks", "memory", "events", "ledger"]) this.db.exec(`DELETE FROM ${t}`);
+      this.db.exec("UPDATE accounts SET balance = 0");
+      this.db.exec("UPDATE providers SET reputation = 0");
+      const payers = this.db.prepare("SELECT id FROM payers").all() as { id: string }[];
+      for (const p of payers) transfer(this.db, { from: MINT, to: p.id, amount: payerCredits, reason: "demo credits issued", now: this.now() });
+    });
+    this.emit("demo.reset", { credits: payerCredits });
+  }
+
   jobsForTask(taskId: string): Job[] {
     return this.db.prepare("SELECT * FROM jobs WHERE task_id = ? ORDER BY created_at").all(taskId) as unknown as Job[];
   }
@@ -185,6 +205,10 @@ export class Bazaar {
       job_id: j.id,
       provider_id: j.provider_id,
       state: j.state,
+      price: j.price,
+      approved_by: j.approved_by,
+      needs_check: j.needs_check,
+      created_at: j.created_at,
       report: j.report ? JSON.parse(j.report) : null,
       evidence: j.evidence ? JSON.parse(j.evidence) : null,
     }));
@@ -213,7 +237,10 @@ export class Bazaar {
     const successes = m?.successes ?? 0;
     // The prior counts as one observation, so real history quickly outweighs it.
     const priorWeight = 1;
-    const rate = (successes + prov.prior_success * priorWeight) / (attempts + priorWeight);
+    // A provider may declare a different success rate for specific object types (e.g. "soft ball": 0.3).
+    const declared = (JSON.parse(prov.priors || "{}") as Record<string, number>)[objectType];
+    const prior = typeof declared === "number" ? declared : prov.prior_success;
+    const rate = (successes + prior * priorWeight) / (attempts + priorWeight);
     return { rate, attempts, successes, lastReason: m?.last_reason ?? null };
   }
 
@@ -229,14 +256,20 @@ export class Bazaar {
     const jobs = this.jobsForTask(taskId);
     const robotFailures = jobs.filter((j) => j.state === "REFUNDED" && this.provider(j.provider_id).kind === "robot").length;
     const rates = new Map(provs.map((p) => [p.id, this.successRate(p.id, task.object_type)]));
-    const fallback = provs.reduce((best, p) => (rates.get(p.id)!.rate > rates.get(best.id)!.rate ? p : best), provs[0]);
+    // The fallback is the most reliable provider we are actually allowed to hire.
+    const blocked = new Set(this.cfg.policy.blocklist ?? []);
+    const hireable = provs.filter((p) => !blocked.has(p.id));
+    const fallback = hireable.reduce((best, p) => (rates.get(p.id)!.rate > rates.get(best.id)!.rate ? p : best), hireable[0]);
 
     const ranked = provs.map((p) => {
       const r = rates.get(p.id)!;
       const expected = p.price + (1 - r.rate) * (p.id === fallback.id ? 0 : fallback.price);
       const failedHere = jobs.filter((j) => j.provider_id === p.id && j.state === "REFUNDED").length;
       let skip: string | null = null;
-      if (this.cfg.policy.blocklist?.includes(p.id)) skip = "blocked by policy";
+      const active = jobs.some((j) => ["PENDING_APPROVAL", "LOCKED", "RUNNING", "VERIFYING"].includes(j.state));
+      if (task.status === "done") skip = "task already done";
+      else if (active) skip = "a hire for this task is already in progress";
+      else if (this.cfg.policy.blocklist?.includes(p.id)) skip = "blocked by policy";
       else if (p.price > remaining) skip = `price ${p.price} exceeds remaining budget ${remaining}`;
       else if (failedHere >= 2) skip = "already failed this task twice";
       else if (p.kind === "robot" && robotFailures >= this.cfg.maxRobotFailuresPerTask) skip = "robots failed this task too often; escalate to a human";

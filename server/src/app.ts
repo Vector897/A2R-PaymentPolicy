@@ -4,6 +4,7 @@ import { extname, join, normalize } from "node:path";
 import { timingSafeEqual } from "node:crypto";
 import { Bazaar, BazaarError } from "./bazaar.ts";
 import { verifyLedger } from "./ledger.ts";
+import type { Demo } from "./demo.ts";
 
 const MAX_BODY = 8 * 1024 * 1024; // evidence photos are sent as data URLs
 
@@ -14,6 +15,13 @@ export interface AppOptions {
   staticDir?: string;
   /** Folder where evidence images are stored. */
   evidenceDir?: string;
+  /** Demo mode: agent stand-in, simulated arm and verifier, human takeover desk. */
+  demo?: Demo;
+}
+
+function isLoopback(req: IncomingMessage): boolean {
+  const a = req.socket.remoteAddress ?? "";
+  return a === "127.0.0.1" || a === "::1" || a === "::ffff:127.0.0.1";
 }
 
 type Handler = (req: IncomingMessage, res: ServerResponse, params: Record<string, string>, url: URL) => Promise<unknown> | unknown;
@@ -78,6 +86,7 @@ export function createApp(opts: AppOptions): Server {
       const b = await readJson(req);
       return bz.createTask({ payer: b.payer, description: String(b.description ?? ""), objectType: String(b.object_type ?? ""), budget: Number(b.budget) });
     }),
+    route("GET", "/tasks", () => ({ tasks: bz.tasks() })),
     route("GET", "/tasks/:id", (_q, _s, p) => bz.taskContext(p.id)),
     route("GET", "/tasks/:id/recommend", (_q, _s, p) => bz.recommend(p.id)),
 
@@ -102,6 +111,7 @@ export function createApp(opts: AppOptions): Server {
       if (!claim) { res.writeHead(204); res.end(); return undefined; }
       return claim;
     }),
+    route("GET", "/jobs", (_q, _s, _p, url) => ({ jobs: bz.jobsByState(url.searchParams.get("state") ?? "PENDING_APPROVAL") })),
     route("GET", "/jobs/awaiting-evidence", (req) => ({ jobs: bz.awaitingEvidence(bearer(req)) })),
     route("GET", "/jobs/:id", (_q, _s, p) => bz.job(p.id)),
     route("POST", "/jobs/:id/approve", async (req, _s, p) => {
@@ -144,6 +154,48 @@ export function createApp(opts: AppOptions): Server {
     route("GET", "/ledger", () => ({ entries: bz.db.prepare("SELECT * FROM ledger ORDER BY seq").all() })),
     route("GET", "/ledger/verify", () => verifyLedger(bz.db)),
     route("GET", "/accounts", () => ({ accounts: bz.db.prepare("SELECT * FROM accounts ORDER BY kind, id").all() })),
+
+    // Demo mode. The session endpoint hands the operator token only to a browser on this same computer.
+    route("GET", "/demo/session", (req) => {
+      if (!opts.demo) return { enabled: false };
+      if (!isLoopback(req)) throw new BazaarError(403, "local_only", "demo session is only available on this computer");
+      return {
+        enabled: true, operatorToken: opts.operatorToken, payer: opts.demo.secrets.payer.id,
+        simArm: opts.demo.opts.simArm, simVerifier: opts.demo.opts.simVerifier, policy: bz.cfg.policy,
+      };
+    }),
+    route("POST", "/demo/hire", async (req) => {
+      requireOperator(req);
+      if (!opts.demo) throw new BazaarError(404, "demo_off", "demo mode is off");
+      const b = await readJson(req);
+      return opts.demo.hire(String(b.task_id), String(b.provider_id), Boolean(b.approved_by_human));
+    }),
+    route("POST", "/demo/approve/:id", (req, _s, p) => {
+      requireOperator(req);
+      if (!opts.demo) throw new BazaarError(404, "demo_off", "demo mode is off");
+      return opts.demo.approve(p.id);
+    }),
+    route("POST", "/demo/human/claim", (req, res) => {
+      requireOperator(req);
+      if (!opts.demo) throw new BazaarError(404, "demo_off", "demo mode is off");
+      const claim = opts.demo.humanClaim();
+      if (!claim) { res.writeHead(204); res.end(); return undefined; }
+      return claim;
+    }),
+    route("POST", "/demo/human/:id/done", async (req, _s, p) => {
+      requireOperator(req);
+      if (!opts.demo) throw new BazaarError(404, "demo_off", "demo mode is off");
+      const b = await readJson(req);
+      return opts.demo.humanDone(p.id, b.placed !== false, String(b.note ?? "placed by the human operator"));
+    }),
+    route("POST", "/demo/reset", (req) => {
+      requireOperator(req);
+      if (!opts.demo) throw new BazaarError(404, "demo_off", "demo mode is off");
+      opts.demo.world.clear();
+      opts.demo.resetSeed();
+      bz.resetActivity(30);
+      return { ok: true };
+    }),
 
     // Timeline for the dashboard: JSON, or a live stream with ?stream=1
     route("GET", "/events", (req, res, _p, url) => {

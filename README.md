@@ -10,11 +10,11 @@ Built for Claw Hack Shenzhen (December 4–5, 2026).
 
 | Part | State |
 |---|---|
-| `server/` escrow, ledger, policy, failure memory, HTTP API | working, 16 tests passing |
+| `server/` escrow, ledger, policy, failure memory, HTTP API, demo mode | working, 17 tests passing |
+| `dashboard/` workflow, price list, approvals, human takeover desk, ledger | working (tested end to end in the browser) |
+| `verifier/pineacam_verifier.py` PineaCAM + MiniCPM-V | written, parser tests passing; not yet run on the board |
+| `providers/rebot_adapter.py` Seeed reBot Arm B601 | written; not yet run against a real arm |
 | `plugin/` OpenClaw plugin | in progress |
-| `providers/` simulated arm, human operator page, reBot adapter | in progress |
-| `verifier/` PineaCAM + MiniCPM-V verifier | in progress |
-| `dashboard/` timeline and ledger view | in progress |
 
 ## How it works
 
@@ -35,6 +35,18 @@ node src/init.ts --reset   # demo payer, providers and verifiers; writes ~/.robo
 node src/main.ts           # http://127.0.0.1:8787
 node --test "test/**/*.test.ts"
 ```
+
+Open http://127.0.0.1:8787 for the dashboard. Demo mode (on by default) adds a simulated arm, a simulated verifier
+that reads the simulator's ground truth, and a human takeover desk, so the whole flow runs on one computer:
+
+1. Publish a task (e.g. a soft ball, budget 6) and press "let the agent run".
+2. The cheap arm is tried first (expected cost 3.8 < 4), claims "done", the verifier says the ball is still outside the box: refund.
+3. The agent escalates to the human operator (4 credits, above the auto-approve limit): approve it.
+4. On the takeover desk the operator sees the arm's failed attempt and photo, teleoperates the arm with the leader arm, and reports done. Verified: release.
+5. Run the same object again: failure memory sends it straight to the human.
+
+Demo settings: `DEMO=0` turns demo mode off; `DEMO_SIM_ARM=0` when a real arm adapter is connected; `DEMO_SIM_VERIFIER=0` when the
+PineaCAM verifier runs; `DEMO_RANDOM=1` draws arm outcomes from the success rate instead of the fixed rehearsal rule.
 
 Settings (environment variables): `PORT`, `HOST`, `ROBOBAZAAR_DATA`, `ROBOBAZAAR_AUTO_APPROVE_LIMIT`, `ROBOBAZAAR_DAILY_CAP`, `ROBOBAZAAR_BLOCKLIST`, `ROBOBAZAAR_JOB_TIMEOUT`.
 

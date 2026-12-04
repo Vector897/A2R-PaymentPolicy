@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RoboBazaar</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">RB</span>
+      <div>
+        <h1>RoboBazaar</h1>
+        <p>让你的 OpenClaw 雇机器人办事：先派机器人，做不到带着现场交给人；积分托管，有证据才付款</p>
+      </div>
+    </div>
+    <div class="stats">
+      <div class="stat"><span>我的积分</span><b id="stat-balance">–</b></div>
+      <div class="stat"><span>托管中</span><b id="stat-escrow">–</b></div>
+      <div class="stat"><span>自动付款上限</span><b id="stat-limit">–</b></div>
+      <button class="stat ledger-chip" id="ledger-chip" title="重新计算全部哈希和余额">账本 <b id="stat-ledger">–</b></button>
+    </div>
+    <div class="top-actions">
+      <span class="mode" id="mode">–</span>
+      <button class="ghost" id="btn-reset">重置演示</button>
+    </div>
+  </header>
+
+  <main class="grid">
+    <!-- Column 1: task, price list, recommendation -->
+    <section class="col">
+      <div class="card">
+        <h2>1 · 发布任务</h2>
+        <form id="task-form">
+          <label>任务描述<input name="description" value="把桌上的软球放进盒子" required></label>
+          <div class="row">
+            <label>物体类型
+              <select name="object_type">
+                <option value="soft ball">软球 soft ball</option>
+                <option value="cube">方块 cube</option>
+                <option value="crawfish">小龙虾玩偶 crawfish</option>
+                <option value="egg">鸡蛋 egg</option>
+                <option value="cup">杯子 cup</option>
+              </select>
+            </label>
+            <label>预算（积分）<input name="budget" type="number" min="1" value="6" required></label>
+          </div>
+          <div class="row">
+            <button type="submit">发布任务</button>
+            <button type="button" id="btn-agent" class="primary" disabled>让 Agent 自动执行</button>
+          </div>
+        </form>
+        <p class="hint" id="current-task">还没有任务</p>
+      </div>
+
+      <div class="card">
+        <h2>价目表 · 每个动作花多少</h2>
+        <table class="prices">
+          <thead><tr><th>动作</th><th>谁做</th><th class="num">花费</th></tr></thead>
+          <tbody id="price-body"></tbody>
+        </table>
+        <p class="hint">花费只在托管锁定时扣出；验证不通过全额退回。演示积分，不涉及真实资金。</p>
+      </div>
+
+      <div class="card">
+        <h2>2 · 推荐 · 按期望花费排序</h2>
+        <p class="hint">期望花费 = 报价 + (1 − 成功率) × 兜底报价。成功率来自同类物体的历史记录。</p>
+        <ol class="reco" id="reco"><li class="empty">发布任务后显示</li></ol>
+      </div>
+    </section>
+
+    <!-- Column 2: workflow and timeline -->
+    <section class="col wide">
+      <div class="card">
+        <h2>3 · 工作流</h2>
+        <div class="attempts" id="attempts"><p class="empty">还没有雇佣</p></div>
+      </div>
+      <div class="card grow">
+        <h2>时间线</h2>
+        <ul class="timeline" id="timeline"></ul>
+      </div>
+    </section>
+
+    <!-- Column 3: approvals, human desk, ledger -->
+    <section class="col">
+      <div class="card attention" id="approval-card">
+        <h2>待你批准</h2>
+        <div id="approvals"><p class="empty">没有待批准的雇佣</p></div>
+        <p class="hint">真实使用时，这个按钮出现在 OpenClaw 聊天里（插件审批），由 Gateway 处理，模型无法替你点。</p>
+      </div>
+
+      <div class="card">
+        <h2>人工接手台 · 主从臂遥操作</h2>
+        <div id="human"><p class="empty">没有派给人的任务</p></div>
+      </div>
+
+      <div class="card">
+        <h2>账本 · 每条记录带上一条的哈希</h2>
+        <ul class="ledger" id="ledger"></ul>
+      </div>
+    </section>
+  </main>
+
+  <div class="toast" id="toast" hidden></div>
+  <script src="app.js"></script>
+</body>
+</html>
