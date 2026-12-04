@@ -9,22 +9,23 @@
 <body>
   <header class="topbar">
     <div class="brand">
-      <span class="logo">RB</span>
+      <span class="logo">A2R</span>
       <div>
         <h1>A2R-PaymentPolicy</h1>
-        <p>让你的 OpenClaw 雇机器人办事：先派机器人，做不到带着现场交给人；积分托管，有证据才付款</p>
+        <p data-i18n="tagline"></p>
       </div>
     </div>
     <div class="stats">
-      <div class="stat"><span>我的积分</span><b id="stat-balance">–</b></div>
-      <div class="stat"><span>托管中</span><b id="stat-escrow">–</b></div>
-      <div class="stat"><span>自动付款上限</span><b id="stat-limit">–</b></div>
-      <button class="stat ledger-chip" id="ledger-chip" title="重新计算全部哈希和余额">账本 <b id="stat-ledger">–</b></button>
+      <div class="stat"><span data-i18n="myCredits"></span><b id="stat-balance">–</b></div>
+      <div class="stat"><span data-i18n="inEscrow"></span><b id="stat-escrow">–</b></div>
+      <div class="stat"><span data-i18n="autoLimit"></span><b id="stat-limit">–</b></div>
+      <button class="stat ledger-chip" id="ledger-chip" title="verify"><span data-i18n="ledgerChip"></span> <b id="stat-ledger">–</b></button>
     </div>
     <div class="top-actions">
       <span class="mode" id="mode">–</span>
-      <a class="ghost-link" href="/">← 动画演示</a>
-      <button class="ghost" id="btn-reset">重置演示</button>
+      <span class="seg"><button data-lang="zh">中文</button><button data-lang="en">EN</button></span>
+      <a class="ghost-link" href="/" data-i18n="toStory"></a>
+      <button class="ghost" id="btn-reset" data-i18n="reset"></button>
     </div>
   </header>
 
@@ -32,53 +33,53 @@
     <!-- Column 1: task, price list, recommendation -->
     <section class="col">
       <div class="card">
-        <h2>1 · 发布任务</h2>
+        <h2 data-i18n="h1"></h2>
         <form id="task-form">
-          <label>任务描述<input name="description" value="把桌上的软球放进盒子" required></label>
+          <label><span data-i18n="desc"></span><input name="description" id="desc-input" required></label>
           <div class="row">
-            <label>物体类型
+            <label><span data-i18n="objType"></span>
               <select name="object_type">
-                <option value="soft ball">软球 soft ball</option>
-                <option value="cube">方块 cube</option>
-                <option value="crawfish">小龙虾玩偶 crawfish</option>
-                <option value="egg">鸡蛋 egg</option>
-                <option value="cup">杯子 cup</option>
+                <option value="soft ball" data-i18n="oBall"></option>
+                <option value="cube" data-i18n="oCube"></option>
+                <option value="crawfish" data-i18n="oCrawfish"></option>
+                <option value="egg" data-i18n="oEgg"></option>
+                <option value="cup" data-i18n="oCup"></option>
               </select>
             </label>
-            <label>预算（积分）<input name="budget" type="number" min="1" value="6" required></label>
+            <label><span data-i18n="budget"></span><input name="budget" type="number" min="1" value="6" required></label>
           </div>
           <div class="row">
-            <button type="submit">发布任务</button>
-            <button type="button" id="btn-agent" class="primary" disabled>让 Agent 自动执行</button>
+            <button type="submit" data-i18n="publish"></button>
+            <button type="button" id="btn-agent" class="primary" disabled data-i18n="runAgent"></button>
           </div>
         </form>
-        <p class="hint" id="current-task">还没有任务</p>
+        <p class="hint" id="current-task"></p>
       </div>
 
       <div class="card">
-        <h2>价目表 · 每个动作花多少</h2>
+        <h2 data-i18n="hPrices"></h2>
         <table class="prices">
-          <thead><tr><th>动作</th><th>谁做</th><th class="num">花费</th></tr></thead>
+          <thead><tr><th data-i18n="thAction"></th><th data-i18n="thWho"></th><th class="num" data-i18n="thCost"></th></tr></thead>
           <tbody id="price-body"></tbody>
         </table>
-        <p class="hint">花费只在托管锁定时扣出；验证不通过全额退回。演示积分，不涉及真实资金。</p>
+        <p class="hint" data-i18n="priceHint"></p>
       </div>
 
       <div class="card">
-        <h2>2 · 推荐 · 按期望花费排序</h2>
-        <p class="hint">期望花费 = 报价 + (1 − 成功率) × 兜底报价。成功率来自同类物体的历史记录。</p>
-        <ol class="reco" id="reco"><li class="empty">发布任务后显示</li></ol>
+        <h2 data-i18n="hReco"></h2>
+        <p class="hint" data-i18n="recoHint"></p>
+        <ol class="reco" id="reco"></ol>
       </div>
     </section>
 
     <!-- Column 2: workflow and timeline -->
     <section class="col wide">
       <div class="card">
-        <h2>3 · 工作流</h2>
-        <div class="attempts" id="attempts"><p class="empty">还没有雇佣</p></div>
+        <h2 data-i18n="hFlow"></h2>
+        <div class="attempts" id="attempts"></div>
       </div>
       <div class="card grow">
-        <h2>时间线</h2>
+        <h2 data-i18n="hTimeline"></h2>
         <ul class="timeline" id="timeline"></ul>
       </div>
     </section>
@@ -86,18 +87,18 @@
     <!-- Column 3: approvals, human desk, ledger -->
     <section class="col">
       <div class="card attention" id="approval-card">
-        <h2>待你批准</h2>
-        <div id="approvals"><p class="empty">没有待批准的雇佣</p></div>
-        <p class="hint">真实使用时，这个按钮出现在 OpenClaw 聊天里（插件审批），由 Gateway 处理，模型无法替你点。</p>
+        <h2 data-i18n="hApprove"></h2>
+        <div id="approvals"></div>
+        <p class="hint" data-i18n="approveHint"></p>
       </div>
 
       <div class="card">
-        <h2>人工接手台 · 主从臂遥操作</h2>
-        <div id="human"><p class="empty">没有派给人的任务</p></div>
+        <h2 data-i18n="hHuman"></h2>
+        <div id="human"></div>
       </div>
 
       <div class="card">
-        <h2>账本 · 每条记录带上一条的哈希</h2>
+        <h2 data-i18n="hLedger"></h2>
         <ul class="ledger" id="ledger"></ul>
       </div>
     </section>

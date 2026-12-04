@@ -58,12 +58,17 @@ function result(text: string, details: unknown) {
   return { content: [{ type: "text" as const, text }], details };
 }
 
-/** Find the price and names of one (provider, action) offer for a task. */
+/** Find one (provider, action) offer for a task, and the best-value offer the agent is allowed to hire next. */
 async function findOffer(taskId: string, providerId: string, action: string) {
   const r = await call("GET", `/tasks/${encodeURIComponent(taskId)}/recommend`);
-  if (r.status !== 200) return null;
-  return (r.data.ranked as any[]).find((o) => o.provider_id === providerId && o.action === action) ?? null;
+  if (r.status !== 200) return { offer: null, best: null };
+  const ranked = r.data.ranked as any[];
+  return {
+    offer: ranked.find((o) => o.provider_id === providerId && o.action === action) ?? null,
+    best: ranked.find((o) => !o.skip) ?? null,
+  };
 }
+const isBest = (best: any, p: any) => best && best.provider_id === p.provider_id && best.action === p.action;
 
 /** Hires a human approved through OpenClaw's approval flow, keyed by the exact call parameters. */
 const approvedHires = new Map<string, number>();
@@ -87,12 +92,13 @@ export default definePluginEntry({
     api.on("before_tool_call", async (event: any) => {
       if (event.toolName !== "a2r_hire") return;
       const p = event.params ?? {};
-      const [offer, policy] = await Promise.all([
+      const [{ offer, best }, policy] = await Promise.all([
         findOffer(String(p.task_id), String(p.provider_id), String(p.action)),
         call("GET", "/policy"),
       ]);
       const limit = policy.data?.policy?.autoApproveLimit ?? 0;
-      if (!offer || offer.price <= limit) return; // unknown offers are refused by the service itself
+      // Out-of-order or unknown hires are refused in execute(); never bother the human with them.
+      if (!offer || !isBest(best, p) || offer.price <= limit) return;
       const key = hireKey(p);
       return {
         requireApproval: {
@@ -170,6 +176,12 @@ export default definePluginEntry({
       }),
       async execute(_id: string, params: any) {
         const s = secrets();
+        // Best value first: only the top-ranked offer without a skip reason may be hired.
+        const { best } = await findOffer(params.task_id, params.provider_id, params.action);
+        if (!best) return result("No offer can be hired for this task (all are skipped). Stop and report to the user.", null);
+        if (!isBest(best, params)) {
+          return result(`Refused: hire the best-value offer first — ${best.name} · ${best.action_name} [provider_id=${best.provider_id}, action=${best.action}], expected cost ${best.expected_cost}.`, { best });
+        }
         const quote = await call("POST", `/providers/${encodeURIComponent(params.provider_id)}/jobs`, { task_id: params.task_id, action: params.action });
         if (quote.status !== 402) return result(`No quote: ${quote.data?.message ?? quote.status}`, quote.data);
         const q = quote.data;

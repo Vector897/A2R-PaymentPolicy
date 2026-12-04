@@ -30,7 +30,7 @@ const I18N = {
     sceneClear: "软球 · 路径通畅", sceneBlocked: "杯子挡路 → 需绕障", sceneNoteBall: "软而圆，简单抓取可能打滑", sceneNoteCup: "直线路径被杯子挡住",
     handoff: "已看过 ①② 的失败证据",
     // narration
-    n_intro_t: "A2R：让 Agent 为物理任务付费", n_intro_b: "你的 OpenClaw 要在真实世界办一件事。它会先看环境，再从最便宜的动作开始雇机器人；失败就升级，最后交给人。钱先进托管，只有松果 CAM 判定完成才付款。",
+    n_intro_t: "A2R：让 Agent 为物理任务付费", n_intro_b: "未来每个人都会有好几台机器人，就像今天有好几个 Agent。派谁、用什么动作、花多少钱、怎么确认真的做完了，就变得重要。你的 OpenClaw 要在真实世界办一件事。它会先看环境，再从最便宜的动作开始雇机器人；失败就升级，最后交给人。钱先进托管，只有松果 CAM 判定完成才付款。",
     n_task_t: "1 · 你下达任务", n_task_b: "在聊天里告诉 OpenClaw：把桌上的软球放进盒子，预算 8 积分。",
     n_scene_t: "2 · 松果 CAM 先看环境", n_scene_b: "任务开始前，摄像头扫描桌面：目标是软球，路径通畅；但软球又软又圆，简单抓取可能打滑。",
     n_plan_t: "3 · 按期望花费排序", n_plan_b: "简单抓取 1 积分、成功率 40%，期望 3.4；精细抓取期望 3.6；人工期望 4。先派性价比最高的：① 简单抓取。",
@@ -81,7 +81,7 @@ const I18N = {
     polOk: "{p} ≤ limit {l} ✓", polAsk: "{p} > limit {l} → ask you", selfDone: "self-report: done (not trusted)",
     sceneClear: "soft ball · path clear", sceneBlocked: "cup in the way → go around", sceneNoteBall: "soft and round: a simple grasp may slip", sceneNoteCup: "the straight path is blocked by a cup",
     handoff: "saw ① ② failure evidence",
-    n_intro_t: "A2R: agents paying for physical work", n_intro_b: "Your OpenClaw has a job in the real world. It looks at the scene, hires the cheapest robot action first, escalates on failure, and finally hands over to a human. Credits sit in escrow and are paid only when PineaCAM confirms the job is done.",
+    n_intro_t: "A2R: agents paying for physical work", n_intro_b: "Soon everyone will have several robots, the way we already run several agents. Which one to send, with which motion, for what price, and how to know it really got done, starts to matter. Your OpenClaw has a job in the real world. It looks at the scene, hires the cheapest robot action first, escalates on failure, and finally hands over to a human. Credits sit in escrow and are paid only when PineaCAM confirms the job is done.",
     n_task_t: "1 · You give the task", n_task_b: "In chat you tell OpenClaw: put the soft ball on the table into the box, budget 8 credits.",
     n_scene_t: "2 · PineaCAM looks first", n_scene_b: "Before anything is paid, the camera scans the table: the target is a soft ball, the path is clear, but a soft, round ball may slip out of a simple grasp.",
     n_plan_t: "3 · Rank by expected cost", n_plan_b: "Simple grasp: 1 credit, 40% success, expected 3.4. Careful grasp: expected 3.6. Human: expected 4. Best value first: ① simple grasp.",
@@ -112,6 +112,8 @@ const I18N = {
 
 let lang = "zh";
 try { lang = localStorage.getItem("a2r.lang") || (navigator.language.startsWith("zh") ? "zh" : "en"); } catch { /* storage blocked */ }
+const urlArgs = new URLSearchParams(location.search);
+if (urlArgs.get("lang") === "en" || urlArgs.get("lang") === "zh") lang = urlArgs.get("lang");
 
 function t(key, vars = {}) {
   const s = (I18N[lang] && I18N[lang][key]) ?? I18N.zh[key] ?? key;
@@ -720,5 +722,8 @@ document.querySelectorAll("[data-mode]").forEach((b) => b.addEventListener("clic
 }));
 
 // ---------------------------------------------------------------- start
+// ?lang=en|zh picks the language; ?scenario=obstacle picks the story; ?play=1 starts playing (for recording)
 applyI18n();
+if (urlArgs.get("scenario") === "obstacle") { player.scenario = "obstacle"; $("scenario").value = "obstacle"; }
 player.restart();
+if (urlArgs.get("play") === "1") $("btn-play").click();

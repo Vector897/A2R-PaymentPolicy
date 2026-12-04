@@ -1,9 +1,21 @@
 # A2R-PaymentPolicy
 
-Let your OpenClaw hire robots for physical tasks. Before anything is paid, a camera (PineaCAM + MiniCPM-V) looks at the scene.
-The agent then sends the best-value action first — a simple grasp, then a careful grasp that goes around obstacles, and finally a
-person teleoperating the same arm with a leader arm. Credits stay in escrow and are released only when the camera confirms the job
-is done; failed attempts are refunded and remembered, so the next hire is routed better and costs less.
+**Look first, send the cheapest robot, pay only on proof.**
+
+![Animated workflow: the agent escalates from a simple grasp to a careful grasp to a human, paying only on camera evidence](docs/demo.gif)
+
+## Why
+
+Soon most people will have several robots, the way they already run several AI agents: a desk arm, a home robot,
+a shared arm at the maker space down the road — and, when all of them fail, a person who can take over remotely.
+Using them well then becomes a money question: **which one should do this job, with which motion, for what price —
+and how do I know it was actually done before I pay?**
+
+A2R-PaymentPolicy lets your OpenClaw answer that under your own rules. Before anything is paid, a camera (PineaCAM +
+MiniCPM-V) looks at the scene. The agent sends the best-value action first — a simple grasp, then a careful grasp that
+goes around obstacles, and finally a person teleoperating the same arm with a leader arm. Credits stay in escrow and are
+released only when the camera confirms the job is done; failed attempts are refunded and remembered, so the next hire is
+routed better and costs less. Anything above your spending limit waits for you to approve it.
 
 Built for Claw Hack Shenzhen (December 4–5, 2026).
 
@@ -15,8 +27,8 @@ Built for Claw Hack Shenzhen (December 4–5, 2026).
 |---|---|
 | `server/` escrow, ledger, policy, action ladder, scene analysis, failure memory, HTTP API, demo mode | working, 18 tests passing |
 | `dashboard/index.html` animated workflow (story mode + live mode, Chinese/English) | working, tested in the browser |
-| `dashboard/console.html` operator console (tasks, approvals, human takeover desk, ledger) | working, tested in the browser |
-| `verifier/pineacam_verifier.py` scene analysis + verification with MiniCPM-V | written, parser tests passing; MAP API reachable; not yet run on the board |
+| `dashboard/console.html` operator console (tasks, approvals, human takeover desk, ledger; Chinese/English) | working, tested in the browser |
+| `verifier/pineacam_verifier.py` scene analysis + verification with MiniCPM-V | tested on a real PineaCAM photo (scene: obstacle detected; verification: correct on both a true and a false goal); not yet running as a loop on the board |
 | `providers/rebot_adapter.py` Seeed reBot Arm B601 | written; not yet run against a real arm |
 | `plugin/` OpenClaw plugin | in progress |
 
@@ -63,6 +75,8 @@ The animated demo has two modes (switch at the top right, together with 中文 /
   (the camera sees a cup, the straight-path grasp is ruled out, the careful grasp succeeds first time). Play, step, restart, speed 0.7–2×.
 - **Live** — the same animations driven by the server's real event stream. Choose an object (and whether there is an obstacle),
   press *Start live run*; approve the human in the popup; press *Human done* after teleoperating.
+
+URL options: `?lang=en` or `?lang=zh` on both pages; on the animated demo also `?scenario=obstacle` and `?play=1` (starts playing, useful for recording).
 
 In WSL (this project's setup): `wsl -d OpenClawHack`, then `cd ~/code/server && node src/main.ts`; open http://localhost:8787 in the Windows browser.
 
