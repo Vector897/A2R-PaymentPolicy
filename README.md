@@ -29,7 +29,8 @@ Built for Claw Hack Shenzhen (December 4–5, 2026).
 | `dashboard/index.html` animated workflow (story mode + live mode, Chinese/English) | working, tested in the browser |
 | `dashboard/console.html` operator console (tasks, approvals, human takeover desk, ledger; Chinese/English) | working, tested in the browser |
 | `verifier/pineacam_verifier.py` scene analysis + verification with MiniCPM-V | tested on a real PineaCAM photo (scene: obstacle detected; verification: correct on both a true and a false goal); not yet running as a loop on the board |
-| `providers/rebot_adapter.py` Seeed reBot Arm B601 | written; not yet run against a real arm |
+| `providers/rebot_adapter.py` Seeed reBot Arm B601 | written; tested through the bridge with a mock arm, not yet against a real arm |
+| `bridge/armlink.py` WebSocket link to an arm on another computer | working; 11 tests + end-to-end on one PC (A2R → adapter → bridge → mock arm) |
 | `plugin/` OpenClaw plugin | in progress |
 
 ## How it works
@@ -97,6 +98,22 @@ python3 verifier/pineacam_verifier.py --source photo.jpg --scene "put the soft b
 python3 verifier/pineacam_verifier.py --source maix --scene-loop                                     # on the board: scene + verification
 python3 providers/rebot_adapter.py --check                                                            # next to rebot-arm-service
 ```
+
+### Arm plugged into another computer (`bridge/armlink.py`)
+
+The arm computer connects out to the host over a WebSocket, so only the host needs an open port. On the host, armlink serves
+the rebot_arm_service API on `127.0.0.1:8100`, so the adapter runs unchanged. The host can only request a mission by name;
+the arm computer runs only missions on its own allowlist and builds the arm request itself. Standard library only.
+
+```bash
+python armlink.py server                                    # host: prints ws://<ip>:8765 and the token (~/.a2r/armlink_token)
+REBOT_URL=http://127.0.0.1:8100 python3 providers/rebot_adapter.py   # host: adapter talks to the bridge
+python armlink.py client --server ws://HOST_IP:8765 --token TOKEN --backend http --allow default   # arm computer, rebot_arm_service on :8000
+python armlink.py client --server ws://HOST_IP:8765 --token TOKEN --backend cmd --config missions.json   # arm computer, own scripts
+python armlink.py client --server ws://HOST_IP:8765 --token TOKEN --backend mock   # connection test, arm does not move
+```
+
+Run the A2R server with `DEMO_SIM_ARM=0` so jobs for the cheap arm go to the real adapter. Tests: `python -m unittest test_armlink` in `bridge/`.
 
 ## API
 
