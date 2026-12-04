@@ -25,12 +25,19 @@ Built for Claw Hack Shenzhen (December 4–5, 2026).
 1. **Look first.** The camera describes the scene for a new task: target object, obstacles, whether the straight path is clear.
 2. **Rank offers by expected cost.** Every (provider, action) pair is scored as `price + (1 − success rate) × human price`.
    Success rates combine what the provider declares per object type with past attempts. Straight-path actions are skipped when the camera sees an obstacle.
-3. **Quote and pay in two steps (HTTP 402).** The first request returns a quote; the second carries a payment authorization signed with the payer's Ed25519 key.
+3. **Quote and pay in two steps (HTTP 402).** The first request returns a quote; the second carries a payment authorization signed with the payer's Ed25519 key. Only the HTTP status code pattern is borrowed; there is no cryptocurrency or on-chain payment.
 4. **Policy in code.** Task budget, daily cap, blocklist and an auto-approve limit. Anything above the limit waits for a human (the OpenClaw plugin approval button).
 5. **Escrow.** Credits move from the payer to escrow. The provider claims the job together with the full record of earlier attempts on the task.
 6. **Evidence, not claims.** A provider's own "done" is never enough. Only verifier evidence releases or refunds; low-confidence evidence waits for a human check; timeouts refund automatically.
 7. **Escalate and remember.** A failed action is not retried on the same task; the next-best offer is tried, ending with the human. Results are remembered per object type.
 8. **Tamper-evident ledger.** Every transfer carries the previous entry's hash; `/ledger/verify` recomputes all hashes and balances.
+
+## Trust boundary
+
+- The agent model only sees six tools. It never sees the payer's signing key or the operator token; the plugin reads them from `~/.a2r/secrets.json` outside the workspace.
+- Whoever holds the payer key can sign "approved by a human". The plugin signs that only after OpenClaw's own approval flow (`before_tool_call` → `requireApproval`, `allow-once` / `deny`) returns `allow-once`; the tool parameters have no approval field.
+- Spending rules live in the service. The "discount arm" in the demo is stopped by a static blocklist, not by detecting the injected text in its description.
+- Evidence images are stored with their SHA-256 in the evidence record and the ledger entry.
 
 ## Run it (backend + frontend)
 

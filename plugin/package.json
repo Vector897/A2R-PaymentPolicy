@@ -1,7 +1,7 @@
 {
   "name": "openclaw-a2r-payment-policy",
   "version": "0.1.0",
-  "description": "OpenClaw plugin: hire robots (and, as a last resort, people) for physical tasks with escrow, camera-verified payment and human approval above a spending limit.",
+  "description": "OpenClaw plugin: hire robots for physical tasks, with a person taking over through leader-arm teleoperation when robots fail. Escrow, camera-verified payment, human approval above a spending limit.",
   "type": "module",
   "license": "MIT",
   "dependencies": {

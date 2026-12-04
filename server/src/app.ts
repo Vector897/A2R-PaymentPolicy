@@ -144,8 +144,11 @@ export function createApp(opts: AppOptions): Server {
         const { writeFile, mkdir } = await import("node:fs/promises");
         await mkdir(opts.evidenceDir, { recursive: true });
         const name = `${p.id}-${Date.now()}.${m[1] === "png" ? "png" : "jpg"}`;
-        await writeFile(join(opts.evidenceDir, name), Buffer.from(m[2], "base64"));
-        imageRef = `/evidence/${name}`;
+        const bytes = Buffer.from(m[2], "base64");
+        await writeFile(join(opts.evidenceDir, name), bytes);
+        // The image hash goes into the evidence and the ledger entry, so swapping the file later is detectable.
+        const { createHash } = await import("node:crypto");
+        imageRef = `/evidence/${name}?sha256=${createHash("sha256").update(bytes).digest("hex")}`;
       }
       return bz.submitEvidence(bearer(req), p.id, {
         done: b.done, confidence: Number(b.confidence), reason: String(b.reason ?? ""), image_ref: imageRef,
