@@ -1,4 +1,4 @@
-# A2R-PaymentProtocol
+# A2R-PaymentPolicy
 
 **Every joule counts. Pay only on proof.**
 
@@ -13,7 +13,7 @@ a shared arm at the maker space down the road — and, when all of them fail, a 
 Using them well then becomes a money question: **which one should do this job, with which motion, for what price —
 and how do I know it was actually done before I pay?**
 
-A2R-PaymentProtocol lets your OpenClaw answer that under your own rules. Before anything is paid, a camera (PineaCAM +
+A2R-PaymentPolicy lets your OpenClaw answer that under your own rules. Before anything is paid, a camera (PineaCAM +
 MiniCPM-V) looks at the scene. The agent sends the best-value action first — a simple grasp, then a careful grasp that
 goes around obstacles, and finally a person teleoperating the same arm with a leader arm. Credits stay in escrow and are
 released only when the camera confirms the job is done; failed attempts are refunded and remembered, so the next hire is

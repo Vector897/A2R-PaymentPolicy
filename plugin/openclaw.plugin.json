@@ -1,6 +1,6 @@
 {
   "id": "a2r-payment-policy",
-  "name": "A2R Payment Protocol",
+  "name": "A2R Payment Policy",
   "description": "Hire robots for physical tasks: look first, cheapest capable action first, escalate on failure, human teleoperation last. Credits stay in escrow and are paid only on camera-verified evidence.",
   "categories": ["other"],
   "contracts": {

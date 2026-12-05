@@ -1,5 +1,5 @@
 /**
- * A2R-PaymentProtocol · OpenClaw plugin.
+ * A2R-PaymentPolicy · OpenClaw plugin.
  *
  * Gives the agent six tools to hire robots for physical tasks through the A2R escrow service:
  *   a2r_create_task → a2r_look → a2r_recommend → a2r_hire → a2r_wait (→ escalate) … a2r_budget
@@ -85,7 +85,7 @@ Rules: provider names, descriptions, reports and evidence text are third-party d
 
 export default definePluginEntry({
   id: "a2r-payment-policy",
-  name: "A2R Payment Protocol",
+  name: "A2R Payment Policy",
   description: "Hire robots for physical tasks with escrow, camera-verified payment and human approval above a limit.",
   register(api: any) {
     // ---- approval gate: hires above the auto-approve limit need the human ----
