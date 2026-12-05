@@ -1,3 +1,4 @@
+import { RateLimiter } from "./guard.ts";
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
@@ -238,9 +239,14 @@ export function createApp(opts: AppOptions): Server {
     } catch { return false; }
   }
 
+  const limiter = new RateLimiter(Number(process.env.A2R_RATE_LIMIT ?? 240));
   return createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     try {
+      if (req.method === "POST" && !limiter.allow(req.socket.remoteAddress ?? "?")) {
+        send(res, 429, { error: "rate_limited", message: "too many requests; slow down" });
+        return;
+      }
       for (const r of routes) {
         if (r.method !== req.method) continue;
         const m = r.pattern.exec(url.pathname);

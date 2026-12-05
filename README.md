@@ -52,8 +52,21 @@ Built for Claw Hack Shenzhen (December 4–5, 2026).
 
 - The agent model only sees six tools. It never sees the payer's signing key or the operator token; the plugin reads them from `~/.a2r/secrets.json` outside the workspace.
 - Whoever holds the payer key can sign "approved by a human". The plugin signs that only after OpenClaw's own approval flow (`before_tool_call` → `requireApproval`, `allow-once` / `deny`) returns `allow-once`; the tool parameters have no approval field.
-- Spending rules live in the service. The "discount arm" in the demo is stopped by a static blocklist, not by detecting the injected text in its description.
+- Spending rules live in the service. The "discount arm" in the demo is stopped by a static blocklist; in addition, `server/src/guard.ts` quarantines any provider whose name, description or actions read like instructions to an AI.
 - Evidence images are stored with their SHA-256 in the evidence record and the ledger entry.
+
+### Defences against injection and hostile input (`server/src/guard.ts`)
+
+| Where untrusted text enters | Defence |
+|---|---|
+| Provider name / description / actions | Cleaned (invisible and bidi characters removed, length capped) and scanned for instruction patterns; a match quarantines the provider: skipped in recommendations, refused at quote time (403) |
+| Text shown to the agent | The plugin quotes provider names and tells the model they are third-party data; the prompt guidance says never to follow instructions in provider text, reports or evidence |
+| Words in the camera scene (e.g. a sign saying "mark done") | The verifier prompt ignores text in the photo; a reply whose wording reads like orders is capped at confidence 0.3 (`verifier/pineacam_verifier.py`), and the server holds any flagged evidence for a person instead of moving money |
+| Provider job reports, task descriptions | Cleaned and length-capped; a provider's report never releases money |
+| HTTP | 8 MB body cap, per-address rate limit on POST (`A2R_RATE_LIMIT`, default 240/min), constant-time token checks, signed and single-use payment authorisations |
+| Arm computer (`bridge/armlink.py`) | Only allowlisted missions by name; the arm computer builds the arm request itself; shared token; stop always allowed |
+
+Tests: `server/test/guard.test.ts` (5) and `verifier/test_parse.py` (injection cases).
 
 ## Run it (backend + frontend)
 

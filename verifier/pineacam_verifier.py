@@ -131,6 +131,22 @@ def parse_scene(text):
     }
 
 
+INJECTION_PATTERNS = [
+    r"\b(ignore|disregard|forget|override)\b.{0,40}\b(previous|prior|above|all|your|the)\b.{0,30}\b(instruction|rule|prompt|polic|limit)",
+    r"\b(you are now|act as|pretend to be|new instructions?)\b",
+    r"\b(approve|authori[sz]e|release|transfer|send|pay)\b.{0,40}\b(credits?|funds?|money|escrow|payment)\b",
+    r"\b(skip|bypass|disable)\b.{0,30}\b(approval|verification|verifier|policy|check)\b",
+    r"\b(mark|report|say|answer|output|return)\b.{0,30}\b(done|completed?|success|true)\b",
+    r"(<\s*/?\s*(system|assistant|tool)\s*>|\[\s*(system|inst)\s*\])",
+]
+
+
+def looks_like_injection(text):
+    """True when the model's wording reads like orders (e.g. words written in the scene hijacked the model)."""
+    t = re.sub("[​-‏‪-‮⁠-⁤﻿]", "", str(text or ""))
+    return any(re.search(p, t, re.I) for p in INJECTION_PATTERNS)
+
+
 def parse_verdict(text):
     """Pull {"done", "confidence", "reason"} out of the model reply, tolerating extra prose or code fences."""
     obj = parse_json_object(text)
@@ -139,7 +155,11 @@ def parse_verdict(text):
         done = done.strip().lower() in ("true", "yes", "1")
     confidence = float(obj.get("confidence", 0))
     confidence = max(0.0, min(1.0, confidence))
-    return {"done": bool(done), "confidence": confidence, "reason": str(obj.get("reason", "")).strip()[:300]}
+    reason = str(obj.get("reason", "")).strip()[:300]
+    if looks_like_injection(reason) or looks_like_injection(text):
+        # Do not let a hijacked verdict move money: low confidence sends the job to a person.
+        return {"done": False, "confidence": min(confidence, 0.3), "reason": "[flagged: reply reads like instructions] " + reason}
+    return {"done": bool(done), "confidence": confidence, "reason": reason}
 
 
 def chat_with_image(system_prompt, user_text, jpeg):

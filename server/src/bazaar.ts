@@ -2,6 +2,7 @@ import type { DB } from "./db.ts";
 import { tx } from "./db.ts";
 import { ESCROW, MINT, transfer } from "./ledger.ts";
 import { evaluatePolicy, type PolicyConfig } from "./policy.ts";
+import { cleanText, scanForInjection } from "./guard.ts";
 import {
   approvalMessage, decodeAuthorization, newId, newToken, paymentMessage, sha256, verifyMessage,
 } from "./crypto.ts";
@@ -142,6 +143,7 @@ export class Bazaar {
   /** Returns the provider's bearer token (only shown once). */
   registerProvider(p: { id: string; name: string; kind: "robot" | "human" | "info"; tier: number; price: number; priorSuccess: number; description: string; priors?: Record<string, number>; actions?: Action[] }): string {
     const token = newToken();
+    p = { ...p, name: cleanText(p.name, 80), description: cleanText(p.description, 600) };
     tx(this.db, () => {
       this.ensureAccount(p.id, "provider", p.name);
       this.db.prepare(
@@ -150,7 +152,15 @@ export class Bazaar {
       ).run(p.id, p.name, p.kind, p.tier, p.price, p.priorSuccess, JSON.stringify(p.priors ?? {}),
         JSON.stringify(p.actions ?? []), p.description, sha256(token));
     });
+    const scan = this.providerScan(p);
+    if (scan.suspicious) this.emit("provider.quarantined", { provider_id: p.id, reasons: scan.reasons });
     return token;
+  }
+
+  /** Provider text that reads like instructions to an AI puts the provider in quarantine: never offered, never hired. */
+  providerScan(p: { name: string; description: string; actions?: unknown }) {
+    const actions = typeof p.actions === "string" ? p.actions : JSON.stringify(p.actions ?? []);
+    return scanForInjection(`${p.name} ${p.description} ${actions}`);
   }
 
   /** Returns the verifier's bearer token (only shown once). */
@@ -272,6 +282,7 @@ export class Bazaar {
   // ---------- tasks and recommendations ----------
 
   createTask(p: { payer: string; description: string; objectType: string; budget: number }): Task {
+    p = { ...p, description: cleanText(p.description, 500), objectType: cleanText(p.objectType, 40) };
     if (!this.db.prepare("SELECT 1 FROM payers WHERE id = ?").get(p.payer)) throw new BazaarError(404, "no_payer", `unknown payer ${p.payer}`);
     if (!Number.isInteger(p.budget) || p.budget <= 0) throw new BazaarError(400, "bad_budget", "budget must be a positive integer");
     const id = newId("task");
@@ -314,7 +325,8 @@ export class Bazaar {
     const active = jobs.some((j) => ["PENDING_APPROVAL", "LOCKED", "RUNNING", "VERIFYING"].includes(j.state));
 
     const offers = provs.flatMap((p) => this.actions(p).map((a) => ({ p, a, r: this.successRate(p.id, task.object_type, a.id) })));
-    const hireable = offers.filter((o) => !blocked.has(o.p.id));
+    const quarantined = new Set(provs.filter((p) => this.providerScan(p).suspicious).map((p) => p.id));
+    const hireable = offers.filter((o) => !blocked.has(o.p.id) && !quarantined.has(o.p.id));
     const fallback = hireable.reduce((best, o) => (o.r.rate > best.r.rate ? o : best), hireable[0]);
 
     const ranked = offers.map(({ p, a, r }) => {
@@ -325,6 +337,7 @@ export class Bazaar {
       if (task.status === "done") skip = "task already done";
       else if (active) skip = "a hire for this task is already in progress";
       else if (blocked.has(p.id)) skip = "blocked by policy";
+      else if (quarantined.has(p.id)) skip = "quarantined: provider text contains instructions to the agent";
       else if (a.needs_clear_path && scene?.path_clear === false) skip = `camera sees an obstacle on the straight path (${(scene.obstacles ?? []).join(", ") || "obstacle"})`;
       else if (a.price > remaining) skip = `price ${a.price} exceeds remaining budget ${remaining}`;
       else if (failedHere >= 1 && p.kind === "robot") skip = "this action already failed on this task";
@@ -348,6 +361,8 @@ export class Bazaar {
     const prov = this.provider(providerId);
     const act = this.action(providerId, actionId);
     if (!prov.active) throw new BazaarError(409, "provider_inactive", `provider ${providerId} is not active`);
+    const scan = this.providerScan(prov);
+    if (scan.suspicious) throw new BazaarError(403, "provider_quarantined", `provider ${providerId} is quarantined (${scan.reasons.join(", ")})`);
     if (task.status !== "open") throw new BazaarError(409, "task_closed", `task ${taskId} is ${task.status}`);
     const id = newId("quote");
     const nonce = newToken();
@@ -502,7 +517,7 @@ export class Bazaar {
       const job = this.job(jobId);
       if (job.provider_id !== prov.id) throw new BazaarError(403, "not_your_job", "job belongs to another provider");
       if (job.state !== "RUNNING") throw new BazaarError(409, "not_running", `job is ${job.state}`);
-      const report = { status: r.status, note: r.note ?? "", at: this.now().toISOString() };
+      const report = { status: r.status, note: cleanText(r.note ?? "", 300), at: this.now().toISOString() };
       this.db.prepare("UPDATE jobs SET report = ? WHERE id = ?").run(JSON.stringify(report), jobId);
       this.emit("job.reported", { task_id: job.task_id, job_id: jobId, provider_id: prov.id, ...report });
       if (r.status === "failed") {
@@ -539,11 +554,14 @@ export class Bazaar {
       const job = this.job(jobId);
       if (job.state !== "RUNNING" && job.state !== "VERIFYING") throw new BazaarError(409, "not_verifiable", `job is ${job.state}`);
       if (typeof ev.done !== "boolean" || typeof ev.confidence !== "number") throw new BazaarError(400, "bad_evidence", "done (boolean) and confidence (number) are required");
-      const evidence = { ...ev, verifier: verifier.id, at: this.now().toISOString() };
+      const scan = scanForInjection(ev.reason);
+      const evidence = { ...ev, reason: cleanText(ev.reason, 300), verifier: verifier.id, at: this.now().toISOString(), ...(scan.suspicious ? { flagged: scan.reasons } : {}) };
       this.db.prepare("UPDATE jobs SET evidence = ? WHERE id = ?").run(JSON.stringify(evidence), jobId);
       this.emit("evidence.received", { task_id: job.task_id, job_id: jobId, ...evidence });
 
-      if (ev.confidence < this.cfg.evidenceConfidence) {
+      // Low confidence, or a verdict whose wording reads like instructions (e.g. text in the photo that hijacked the
+      // vision model): no money moves until a person looks.
+      if (ev.confidence < this.cfg.evidenceConfidence || scan.suspicious) {
         if (job.state === "RUNNING") this.setState(job, "VERIFYING");
         this.db.prepare("UPDATE jobs SET needs_check = 1 WHERE id = ?").run(jobId);
         this.emit("evidence.needs_human", { task_id: job.task_id, job_id: jobId, confidence: ev.confidence });
