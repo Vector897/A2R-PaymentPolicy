@@ -1,4 +1,4 @@
-// A2R-PaymentPolicy · animated demo.
+// A2R-PaymentProtocol · animated demo.
 // Story mode plays a scripted scenario with no backend (the fallback if the hardware fails on stage).
 // Live mode drives the same animations from the server's real event stream.
 "use strict";

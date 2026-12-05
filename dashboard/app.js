@@ -1,4 +1,4 @@
-// A2R-PaymentPolicy console. Plain JS, no build step. Chinese / English.
+// A2R-PaymentProtocol console. Plain JS, no build step. Chinese / English.
 // All text from the server is escaped before rendering (provider descriptions are untrusted:
 // the demo includes one that tries prompt injection).
 "use strict";

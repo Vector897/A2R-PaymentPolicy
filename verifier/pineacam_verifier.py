@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-A2R-PaymentPolicy verifier: looks at the scene with a camera, asks MiniCPM-V whether the task is done,
+A2R-PaymentProtocol verifier: looks at the scene with a camera, asks MiniCPM-V whether the task is done,
 and posts the verdict plus the photo to the Bazaar as evidence. Evidence is the only thing that
 releases escrowed credits, so this program is independent of the robot that did the work.
 

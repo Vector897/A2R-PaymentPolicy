@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-A2R-PaymentPolicy provider adapter for the Seeed reBot Arm B601.
+A2R-PaymentProtocol provider adapter for the Seeed reBot Arm B601.
 
 Runs next to Seeed's rebot-arm-service (https://github.com/yuyoujiang/rebot_arm_service), polls the
 Bazaar for jobs paid to this arm, runs a predefined grasp mission, and reports done/failed.
