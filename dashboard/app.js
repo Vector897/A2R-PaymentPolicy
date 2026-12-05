@@ -431,7 +431,7 @@ $("task-form").addEventListener("submit", async (ev) => {
   }
   state.providers = (await api("GET", "/providers")).providers;
   const { tasks } = await api("GET", "/tasks");
-  if (tasks.length && tasks[0].status === "open") { state.taskId = tasks[0].id; $("btn-agent").disabled = !state.token; }
+  if (tasks.length) { state.taskId = tasks[0].id; $("btn-agent").disabled = !state.token || tasks[0].status !== "open"; }
   state.events = (await api("GET", "/events?after=0")).events;
   applyI18n();
   listen();
