@@ -5,6 +5,7 @@
 
 const I18N = {
   zh: {
+    evHead: "真实证据 · 松果 CAM + MiniCPM-V", evBefore: "动作前：识别到泡沫块，路径通畅", evDone: "竖起来了：完成 → 放款", evRefund: "仍平躺：未完成 → 退款", evNote: "现场真实照片；②③中木块由人手摆放，代替机械臂动作。",
     tagline: "让你的 OpenClaw 雇机器人办事：先看环境、先派最省钱的动作，失败升级，最后交给人；积分托管，有证据才付款",
     myCredits: "我的积分", inEscrow: "托管中", autoLimit: "自动付款上限", ledgerChip: "账本", toStory: "← 动画演示", reset: "重置演示",
     h1: "1 · 发布任务", desc: "任务描述", objType: "物体类型", budget: "预算（积分）", publish: "发布任务", runAgent: "让 Agent 自动执行",
@@ -43,6 +44,7 @@ const I18N = {
     sDone: "完成", sFailed: "失败",
   },
   en: {
+    evHead: "Real evidence · PineaCAM + MiniCPM-V", evBefore: "Before: foam block found, path clear", evDone: "Standing upright: done → released", evRefund: "Still lying flat: not done → refunded", evNote: "Real photos from the venue; in 2 and 3 the block was placed by hand, standing in for the arm.",
     tagline: "Let your OpenClaw hire robots: look first, send the cheapest action, escalate on failure, hand over to a person last; credits in escrow, paid only on evidence",
     myCredits: "My credits", inEscrow: "In escrow", autoLimit: "Auto-approve limit", ledgerChip: "Ledger", toStory: "← Animated demo", reset: "Reset demo",
     h1: "1 · New task", desc: "Task", objType: "Object", budget: "Budget (credits)", publish: "Create task", runAgent: "Let the agent run",

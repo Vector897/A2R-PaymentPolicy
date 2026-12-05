@@ -6,6 +6,8 @@
 // ---------------------------------------------------------------- i18n
 const I18N = {
   zh: {
+    compare: "成本对比 →",
+    evHead: "真实证据 · 松果 CAM + MiniCPM-V", evBefore: "动作前：识别到泡沫块，路径通畅", evDone: "竖起来了：完成 → 放款", evRefund: "仍平躺：未完成 → 退款", evNote: "现场真实照片；②③中木块由人手摆放，代替机械臂动作。",
     tagline: "Agent 雇机器人做物理任务：先看环境，先派最省钱的动作；失败升级，最后交给人；积分托管，有证据才付款",
     modeStory: "剧本动画", modeLive: "实时联动", console: "控制台 →",
     agentSub: "你的个人 Agent", agentModel: "DeepSeek · 插件", wallet: "钱包（演示积分）",
@@ -58,6 +60,8 @@ const I18N = {
     live_run: "实时运行中……", live_done: "任务完成。", live_need_human: "人工遥操作已锁定：完成后点“人工完成”。",
   },
   en: {
+    compare: "Cost comparison →",
+    evHead: "Real evidence · PineaCAM + MiniCPM-V", evBefore: "Before: foam block found, path clear", evDone: "Standing upright: done → released", evRefund: "Still lying flat: not done → refunded", evNote: "Real photos from the venue; in 2 and 3 the block was placed by hand, standing in for the arm.",
     tagline: "Agents hire robots for physical tasks: look first, send the cheapest action; escalate on failure, then hand to a human; credits in escrow, paid only on evidence",
     modeStory: "Story", modeLive: "Live", console: "Console →",
     agentSub: "your personal agent", agentModel: "DeepSeek · plugin", wallet: "wallet (demo credits)",

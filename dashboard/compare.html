@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A2R-PaymentPolicy · cost comparison</title>
+<style>
+  :root { --bg:#0E1117; --panel:#161B24; --line:#262E3B; --ink:#EEF1F5; --muted:#9AA4B2; --bad:#FF7A45; --good:#3FD18B; --accent:#E8662E; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font-family: "Segoe UI","PingFang SC","Microsoft YaHei",Arial,sans-serif; min-height:100vh; display:flex; flex-direction:column; }
+  header { display:flex; align-items:center; justify-content:space-between; padding:14px 24px; border-bottom:1px solid var(--line); }
+  .brand { display:flex; align-items:center; gap:12px; }
+  .logo { background:var(--accent); color:#1A0E08; font-weight:800; border-radius:8px; padding:6px 9px; font-size:14px; }
+  h1 { font-size:18px; margin:0; }
+  .nav { display:flex; gap:10px; align-items:center; }
+  .nav a, .nav button { color:var(--ink); background:transparent; border:1px solid var(--line); border-radius:8px; padding:6px 12px; font-size:13px; text-decoration:none; cursor:pointer; }
+  .nav button.on { background:var(--accent); border-color:var(--accent); color:#1A0E08; }
+  main { flex:1; display:grid; grid-template-columns:1fr 1fr; gap:0; }
+  .side { display:flex; flex-direction:column; align-items:center; padding:24px 24px 32px; }
+  .side + .side { border-left:1px solid var(--line); }
+  .title { font-size:28px; font-weight:800; margin:4px 0 6px; text-align:center; }
+  .sub { color:var(--muted); font-size:15px; text-align:center; min-height:44px; max-width:560px; line-height:1.45; }
+  .left .title { color:var(--bad); }
+  .right .title { color:var(--good); }
+  svg.arm { width:min(100%, 560px); height:auto; flex:1; max-height:56vh; }
+  .meter { text-align:center; margin-top:8px; }
+  .meter .label { color:var(--muted); font-size:14px; letter-spacing:.04em; }
+  .meter .num { font-variant-numeric: tabular-nums; font-weight:800; font-size:clamp(48px, 7vw, 104px); line-height:1.05; }
+  .left .num { color:var(--bad); }
+  .right .num { color:var(--good); }
+  .meter .rate { font-size:15px; color:var(--muted); margin-top:4px; }
+  footer { display:flex; justify-content:center; align-items:center; gap:28px; padding:14px 24px 18px; border-top:1px solid var(--line); flex-wrap:wrap; }
+  .saved { font-size:22px; font-weight:700; }
+  .saved b { color:var(--good); font-variant-numeric: tabular-nums; }
+  .note { color:var(--muted); font-size:13px; }
+  .tag { display:inline-block; margin-top:6px; font-size:13px; padding:3px 10px; border-radius:999px; border:1px solid var(--line); color:var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><span class="logo">A2R</span><h1 data-t="head"></h1></div>
+  <div class="nav">
+    <button data-lang="zh">中文</button><button data-lang="en">EN</button>
+    <a href="/" data-t="back"></a>
+  </div>
+</header>
+<main>
+  <section class="side left">
+    <div class="title" data-t="lTitle"></div>
+    <div class="sub" data-t="lSub"></div>
+    <svg class="arm" viewBox="0 0 520 440" aria-label="Traditional robot arm">
+      <rect x="40" y="396" width="440" height="10" rx="5" fill="#2A3240"/>
+      <rect x="196" y="350" width="128" height="48" rx="10" fill="#3A4252"/>
+      <g id="lA" transform="translate(260 352)">
+        <circle r="26" fill="#566074"/>
+        <g id="lA1"><rect x="-17" y="-190" width="34" height="190" rx="17" fill="#7F8BA0"/>
+          <g transform="translate(0 -190)"><circle r="22" fill="#566074"/>
+            <g id="lA2"><rect x="-14" y="-150" width="28" height="150" rx="14" fill="#A3AEC2"/>
+              <g transform="translate(0 -150)"><circle r="16" fill="#566074"/>
+                <g id="lG"><rect x="-26" y="-8" width="52" height="14" rx="4" fill="#FF7A45"/><rect x="-26" y="-34" width="10" height="28" rx="3" fill="#FF7A45"/><rect x="16" y="-34" width="10" height="28" rx="3" fill="#FF7A45"/></g>
+              </g></g></g></g>
+      </g>
+      <g id="lBolt" opacity="0"><path d="M420 70 L398 118 L418 118 L402 168 L446 104 L424 104 L442 70 Z" fill="#FF7A45"/></g>
+    </svg>
+    <div class="meter"><div class="label" data-t="cost"></div><div class="num" id="lNum">0</div><div class="rate" id="lRate"></div><span class="tag" data-t="lTag"></span></div>
+  </section>
+  <section class="side right">
+    <div class="title" data-t="rTitle"></div>
+    <div class="sub" data-t="rSub"></div>
+    <svg class="arm" viewBox="0 0 520 440" aria-label="A2R-PP robot arm">
+      <rect x="40" y="396" width="440" height="10" rx="5" fill="#22322B"/>
+      <rect x="196" y="350" width="128" height="48" rx="10" fill="#2E4038"/>
+      <g transform="translate(260 352)">
+        <circle r="26" fill="#3E5A4C"/>
+        <g id="rA1"><rect x="-17" y="-190" width="34" height="190" rx="17" fill="#6FA38A"/>
+          <g transform="translate(0 -190)"><circle r="22" fill="#3E5A4C"/>
+            <g id="rA2"><rect x="-14" y="-150" width="28" height="150" rx="14" fill="#9CD3B7"/>
+              <g transform="translate(0 -150)"><circle r="16" fill="#3E5A4C"/>
+                <g><rect x="-26" y="-8" width="52" height="14" rx="4" fill="#3FD18B"/><rect x="-26" y="-34" width="10" height="28" rx="3" fill="#3FD18B"/><rect x="16" y="-34" width="10" height="28" rx="3" fill="#3FD18B"/></g>
+              </g></g></g></g>
+      </g>
+      <g transform="translate(420 92)"><circle r="30" fill="none" stroke="#3FD18B" stroke-width="5"/><circle r="10" fill="#3FD18B"/></g>
+    </svg>
+    <div class="meter"><div class="label" data-t="cost"></div><div class="num" id="rNum">0</div><div class="rate" id="rRate"></div><span class="tag" data-t="rTag"></span></div>
+  </section>
+</main>
+<footer>
+  <div class="saved"><span data-t="saved"></span> <b id="saved">0</b></div>
+  <div class="note" data-t="note"></div>
+</footer>
+<script>
+"use strict";
+const T = {
+  zh: { head: "成本对比 · 同一批任务", back: "← 动画演示", lTitle: "传统方式", lSub: "不看环境，固定满功率动作，失败就重试，最后总落到最贵的方案", rTitle: "A2R-PP", rSub: "先看环境，派最省的可行动作，失败才升级，有证据才付钱", cost: "累计成本", lTag: "盲目重试 · 全速动作", rTag: "先看再做 · 按期望花费派单", saved: "已节省", note: "示意动画，突出差异，数字未经测量。", per: "/ 秒" },
+  en: { head: "Cost comparison · the same stream of tasks", back: "← Animated demo", lTitle: "Traditional", lSub: "No look first, fixed full-power motion, retry on failure, always ends on the expensive path", rTitle: "A2R-PP", rSub: "Look first, cheapest action that works, escalate only on failure, pay only on proof", cost: "Running cost", lTag: "blind retries · full-speed motion", rTag: "look first · ranked by expected cost", saved: "Saved so far", note: "Illustrative animation to show the gap; the numbers are not measured.", per: "/ s" },
+};
+let lang = new URLSearchParams(location.search).get("lang") || (navigator.language.startsWith("zh") ? "zh" : "en");
+function applyLang() {
+  document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+  document.querySelectorAll("[data-t]").forEach((el) => { el.textContent = T[lang][el.dataset.t]; });
+  document.querySelectorAll("[data-lang]").forEach((b) => b.classList.toggle("on", b.dataset.lang === lang));
+}
+document.querySelectorAll("[data-lang]").forEach((b) => b.addEventListener("click", () => { lang = b.dataset.lang; applyLang(); }));
+applyLang();
+
+const $ = (id) => document.getElementById(id);
+const fmt = (v) => "¥ " + Math.floor(v).toLocaleString("en-US");
+let left = 0, right = 0, last = performance.now(), t0 = last;
+let lRate = 0, rRate = 0;
+function frame(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  const t = (now - t0) / 1000;
+  // left: frantic swings, a retry burst every few seconds
+  const burst = (t % 3.2) < 0.9;
+  const lSpeed = burst ? 9 : 4.5;
+  const la1 = Math.sin(t * lSpeed) * 38 + (burst ? Math.sin(t * 23) * 6 : 0);
+  const la2 = Math.cos(t * lSpeed * 1.3) * 55;
+  $("lA1").setAttribute("transform", `rotate(${la1})`);
+  $("lA2").setAttribute("transform", `rotate(${la2})`);
+  $("lG").setAttribute("transform", `rotate(${Math.sin(t * lSpeed * 2) * 30})`);
+  $("lBolt").setAttribute("opacity", burst ? (Math.sin(t * 30) > 0 ? 1 : 0.2) : 0);
+  // right: one smooth, slow move to the target and back
+  const ease = (1 - Math.cos((t % 6) / 6 * Math.PI * 2)) / 2;
+  $("rA1").setAttribute("transform", `rotate(${ease * 28})`);
+  $("rA2").setAttribute("transform", `rotate(${ease * 22})`);
+  // counters: left climbs fast and jumps on retries, right ticks slowly
+  lRate = (burst ? 2400 : 1300) + Math.random() * 500;
+  rRate = 140 + Math.random() * 40;
+  left += lRate * dt;
+  right += rRate * dt;
+  $("lNum").textContent = fmt(left);
+  $("rNum").textContent = fmt(right);
+  $("saved").textContent = fmt(left - right);
+  requestAnimationFrame(frame);
+}
+setInterval(() => {
+  $("lRate").textContent = "+ " + Math.round(lRate).toLocaleString("en-US") + " " + T[lang].per;
+  $("rRate").textContent = "+ " + Math.round(rRate).toLocaleString("en-US") + " " + T[lang].per;
+}, 400);
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

@@ -160,7 +160,7 @@ export class Demo {
         done: truth.placed,
         confidence: 0.93,
         reason: truth.placed ? `the ${job.object_type} is inside the box` : `the ${job.object_type} is still outside the box`,
-        image_ref: truth.placed ? "/sim/placed.svg" : "/sim/missed.svg",
+        image_ref: truth.placed ? "/sim/pineacam_done.jpg" : "/sim/pineacam_refund.jpg",
       });
     }
   }

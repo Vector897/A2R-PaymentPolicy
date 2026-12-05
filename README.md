@@ -1,6 +1,6 @@
 # A2R-PaymentPolicy
 
-**Look first, send the cheapest robot, pay only on proof.**
+**Every joule counts. Pay only on proof.**
 
 ![Animated workflow: the agent escalates from a simple grasp to a careful grasp to a human, paying only on camera evidence](docs/demo.gif)
 
@@ -29,6 +29,7 @@ Built for Claw Hack Shenzhen (December 4–5, 2026).
 |---|---|
 | `server/` escrow, ledger, policy, action ladder, scene analysis, failure memory, HTTP API, demo mode | working, 18 tests passing |
 | `dashboard/index.html` animated workflow (story mode + live mode, Chinese/English) | working, tested in the browser |
+| `dashboard/compare.html` cost comparison animation (illustrative, not measured) | working, tested in the browser |
 | `dashboard/console.html` operator console (tasks, approvals, human takeover desk, ledger; Chinese/English) | working, tested in the browser |
 | `verifier/pineacam_verifier.py` scene analysis + verification with MiniCPM-V | tested on a real PineaCAM photo (scene: obstacle detected; verification: correct on both a true and a false goal); not yet running as a loop on the board |
 | `providers/rebot_adapter.py` Seeed reBot Arm B601 | written; tested through the bridge with a mock arm, not yet against a real arm |
