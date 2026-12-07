@@ -2,6 +2,8 @@
 
 **Every joule counts. Pay only on proof.**
 
+[![tests](https://github.com/Vector897/A2R-PaymentPolicy/actions/workflows/tests.yml/badge.svg)](https://github.com/Vector897/A2R-PaymentPolicy/actions/workflows/tests.yml)
+
 ![Animated workflow: the agent escalates from a simple grasp to a careful grasp to a human, paying only on camera evidence](docs/demo.gif)
 
 ![Architecture: OpenClaw agent and plugin, A2R server (quote, policy, best-value ladder, escrow, ledger), independent PineaCAM verifier, interchangeable providers, optional arm bridge](docs/architecture.svg)
@@ -18,8 +20,6 @@ MiniCPM-V) looks at the scene. The agent sends the best-value action first — a
 goes around obstacles, and finally a person teleoperating the same arm with a leader arm. Credits stay in escrow and are
 released only when the camera confirms the job is done; failed attempts are refunded and remembered, so the next hire is
 routed better and costs less. Anything above your spending limit waits for you to approve it.
-
-Built for Claw Hack Shenzhen (December 4–5, 2026).
 
 > Settlement uses demo credits and a tamper-evident ledger. No real money or cryptocurrency is involved.
 
@@ -102,8 +102,6 @@ The animated demo has two modes (switch at the top right, together with 中文 /
 
 URL options: `?lang=en` or `?lang=zh` on both pages; on the animated demo also `?scenario=obstacle` and `?play=1` (starts playing, useful for recording).
 
-In WSL (this project's setup): `wsl -d OpenClawHack`, then `cd ~/code/server && node src/main.ts`; open http://localhost:8787 in the Windows browser.
-
 Demo settings: `DEMO=0` turns demo mode off; `DEMO_SIM_ARM=0` when the real arm adapter is connected; `DEMO_SIM_VERIFIER=0` when the
 PineaCAM verifier runs; `DEMO_RANDOM=1` draws simulated outcomes from the success rate instead of the fixed rehearsal rule; `DEMO_ARM_MS` sets how long a simulated attempt takes.
 
@@ -164,6 +162,10 @@ Run the A2R server with `DEMO_SIM_ARM=0` so jobs for the cheap arm go to the rea
 - Seeed reBot Arm B601 as a robot provider when available; a simulated arm otherwise.
 - OpenClaw 2026.12.1 with DeepSeek as the agent model.
 
+## Hackathon submission notes
+
+Built for Claw Hack Shenzhen (December 4–5, 2026).
+
 ## License
 
-MIT
+[MIT](LICENSE)
