@@ -1,0 +1,27 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: server tests
+        working-directory: server
+        run: node --test "test/**/*.test.ts"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: verifier tests
+        working-directory: verifier
+        run: python -m unittest test_parse
+      - name: bridge tests
+        working-directory: bridge
+        run: python -m unittest test_armlink
